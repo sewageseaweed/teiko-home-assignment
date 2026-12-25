@@ -1,13 +1,15 @@
 """Part 3: compare cell population relative frequencies between responders and
-non-responders (melanoma, miraclib, PBMC samples).
+non-responders, for one condition and treatment (PBMC samples by default).
 
 This module has no Streamlit dependency, so the dashboard and the command line
 share the same numbers. See part3-stat-analysis.md for the design.
 
 Usage:
-    python analysis.py       # or: make analysis
+    python analysis.py                                    # melanoma, miraclib
+    python analysis.py --condition carcinoma --treatment phauximab
 """
 
+import argparse
 import sqlite3
 from pathlib import Path
 from typing import Dict, List
@@ -15,25 +17,34 @@ from typing import Dict, List
 import pandas as pd
 from scipy.stats import false_discovery_control, mannwhitneyu
 
+from frequencies import FREQUENCIES_CTE
+
 DB_PATH = Path(__file__).parent / "cell-count.db"
 
 ALPHA = 0.05
 
-# The cohort from the assignment. Passed to the query as parameters so other
-# cohorts can be analyzed with the same code.
+# The cohort from the assignment: the command-line default. The dashboard
+# lets the user choose the condition and treatment instead.
 COHORT = {"condition": "melanoma", "treatment": "miraclib", "sample_type": "PBMC"}
 
-# The percentage is computed in a CTE before the cohort filter, so each
-# sample's total always covers every population it has.
-COHORT_QUERY = """
-WITH frequencies AS (
-    SELECT
-        sample_id,
-        population,
-        100.0 * count
-            / NULLIF(SUM(count) OVER (PARTITION BY sample_id), 0) AS percentage
-    FROM cell_counts
-)
+# The (condition, treatment) pairs that can be compared: those with both
+# responders and non-responders in the sample type. This leaves out untreated
+# subjects (healthy, treatment 'none'), whose response is NULL.
+COMPARABLE_COHORTS_QUERY = """
+SELECT su.condition, su.treatment
+FROM subjects su
+JOIN samples sa ON sa.subject_id = su.subject_id
+WHERE sa.sample_type = ?
+GROUP BY su.condition, su.treatment
+HAVING SUM(su.response = 'yes') > 0
+   AND SUM(su.response = 'no')  > 0
+ORDER BY su.condition, su.treatment
+"""
+
+# Relative frequency comes from FREQUENCIES_CTE, the definition the Part 2
+# table uses, so the two tabs can't drift apart. The cohort filter runs on the
+# CTE's output, so each sample's total always covers every population it has.
+COHORT_QUERY = FREQUENCIES_CTE + """
 SELECT
     sa.sample_id,
     sa.subject_id,
@@ -75,6 +86,13 @@ RESULT_COLUMNS = [
     "significant",
     "fdr_significant",
 ]
+
+
+def list_comparable_cohorts(
+    conn: sqlite3.Connection, sample_type: str = COHORT["sample_type"]
+) -> pd.DataFrame:
+    """Columns condition, treatment: every pair with both response groups."""
+    return pd.read_sql_query(COMPARABLE_COHORTS_QUERY, conn, params=(sample_type,))
 
 
 def load_cohort(
@@ -179,22 +197,30 @@ def analyze(cohort: pd.DataFrame, unit: str) -> pd.DataFrame:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--condition", default=COHORT["condition"])
+    parser.add_argument("--treatment", default=COHORT["treatment"])
+    parser.add_argument("--sample-type", default=COHORT["sample_type"])
+    args = parser.parse_args()
+
     if not DB_PATH.exists():
         raise SystemExit(
             f"error: database not found at {DB_PATH}; run `make pipeline` first"
         )
     conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
     try:
-        cohort = load_cohort(conn)
+        cohort = load_cohort(conn, args.condition, args.treatment, args.sample_type)
     finally:
         conn.close()
 
+    if not {"yes", "no"} <= set(cohort["response"].dropna()):
+        raise SystemExit(
+            f"error: {args.condition} / {args.treatment} has no {args.sample_type} "
+            "samples from both responders and non-responders"
+        )
     subjects = cohort.groupby("response")["subject_id"].nunique()
     samples = cohort.groupby("response")["sample_id"].nunique()
-    print(
-        f"Cohort: {COHORT['condition']}, {COHORT['treatment']}, "
-        f"{COHORT['sample_type']} samples"
-    )
+    print(f"Cohort: {args.condition}, {args.treatment}, {args.sample_type} samples")
     print(
         f"  responders: {subjects.get('yes', 0)} subjects, {samples.get('yes', 0)} samples"
     )

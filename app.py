@@ -7,8 +7,8 @@ database, not hardcoded, so a population added to the CSV appears here with no
 code change.
 
 Part 3 tab: do population frequencies differ between responders and
-non-responders (melanoma, miraclib, PBMC)? The statistics live in analysis.py;
-this file only displays them.
+non-responders, for a condition and treatment the user chooses (PBMC samples)?
+The statistics live in analysis.py; this file only displays them.
 
 Usage:
     python load_data.py      # build cell-count.db first (or: make pipeline)
@@ -23,34 +23,21 @@ import pandas as pd
 import streamlit as st
 
 import analysis
+import frequencies
 
 DB_PATH = Path(__file__).parent / "cell-count.db"
-
-# Total and percentage are computed with a window over each sample, so the
-# denominator is always every population the sample has. 100.0 forces
-# floating-point division; NULLIF avoids dividing by zero for a sample whose
-# counts are all zero.
-FREQUENCY_QUERY = """
-SELECT
-    sample_id                                AS sample,
-    SUM(count) OVER (PARTITION BY sample_id) AS total_count,
-    population,
-    count,
-    100.0 * count
-        / NULLIF(SUM(count) OVER (PARTITION BY sample_id), 0) AS percentage
-FROM cell_counts
-ORDER BY sample_id, population
-"""
 
 
 @st.cache_data
 def load_frequencies(db_mtime: float) -> pd.DataFrame:
-    """Run the frequency query. db_mtime is only a cache key: when load_data.py
-    rebuilds the database, its mtime changes and the query runs again."""
+    """The Part 2 table, from frequencies.py: the same definition of relative
+    frequency that Part 3 uses. db_mtime is only a cache key: when
+    load_data.py rebuilds the database, its mtime changes and the query runs
+    again."""
     # Read-only: the app must never write to the database.
     conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
     try:
-        return pd.read_sql_query(FREQUENCY_QUERY, conn)
+        return frequencies.load_frequencies(conn)
     finally:
         conn.close()
 
@@ -66,8 +53,12 @@ def main() -> None:
         )
         st.stop()
 
-    overview_tab, stats_tab = st.tabs(
-        ["Part 2 Initial Analysis - Data Overview", "Part 3 Statistical Analysis"]
+    overview_tab, stats_tab, subset_tab = st.tabs(
+        [
+            "Part 2 Initial Analysis - Data Overview",
+            "Part 3 Statistical Analysis",
+            "Part 4 Data Subset Analysis",
+        ]
     )
 
     with overview_tab:
@@ -75,6 +66,9 @@ def main() -> None:
 
     with stats_tab:
         render_statistical_analysis()
+
+    with subset_tab:
+        render_subset_analysis()
 
 
 def render_data_overview() -> None:
@@ -97,11 +91,24 @@ def render_data_overview() -> None:
 
 
 @st.cache_data
-def load_cohort_cached(db_mtime: float) -> pd.DataFrame:
-    """The Part 3 cohort (see analysis.COHORT). db_mtime is only a cache key."""
+def load_comparable_cohorts(db_mtime: float) -> pd.DataFrame:
+    """The (condition, treatment) pairs with both response groups in PBMC
+    samples: the choices in the Part 3 selectors. db_mtime is only a cache key."""
     conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
     try:
-        return analysis.load_cohort(conn)
+        return analysis.list_comparable_cohorts(conn)
+    finally:
+        conn.close()
+
+
+@st.cache_data
+def load_cohort_cached(db_mtime: float, condition: str, treatment: str) -> pd.DataFrame:
+    """One Part 3 cohort, PBMC samples. db_mtime is only a cache key."""
+    conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+    try:
+        return analysis.load_cohort(
+            conn, condition, treatment, analysis.COHORT["sample_type"]
+        )
     finally:
         conn.close()
 
@@ -114,16 +121,49 @@ GROUP_COLORS = ["#257de0", "#f47230"]
 
 
 def render_statistical_analysis() -> None:
-    """Part 3: responders vs non-responders, melanoma + miraclib, PBMC samples."""
+    """Part 3: responders vs non-responders for a chosen condition and
+    treatment, PBMC samples. Every chart, table and finding below the
+    selectors is computed from the chosen cohort."""
     st.header("Responders vs non-responders")
 
-    cohort = load_cohort_cached(DB_PATH.stat().st_mtime)
+    db_mtime = DB_PATH.stat().st_mtime
+    cohorts = load_comparable_cohorts(db_mtime)
+    if cohorts.empty:
+        st.warning("No cohort in the database has both responders and non-responders.")
+        return
+
+    # No default selection: the user picks the cohort. Treatment choices
+    # depend on the condition, so only comparable pairs can be chosen.
+    col_condition, col_treatment, _ = st.columns([1, 1, 2])
+    condition = col_condition.selectbox(
+        "Condition",
+        options=sorted(cohorts["condition"].unique()),
+        index=None,
+        placeholder="Choose a condition",
+    )
+    treatments = sorted(cohorts.loc[cohorts["condition"] == condition, "treatment"])
+    treatment = col_treatment.selectbox(
+        "Treatment",
+        options=treatments,
+        index=None,
+        placeholder="Choose a treatment" if condition else "Choose a condition first",
+        disabled=condition is None,
+    )
+    if condition is None or treatment is None:
+        st.info(
+            "Choose a condition and a treatment to compare responders and "
+            "non-responders. Only conditions and treatments with both "
+            "response groups are listed (healthy subjects are untreated)."
+        )
+        return
+
+    cohort = load_cohort_cached(db_mtime, condition, treatment)
     n_subjects = cohort["subject_id"].nunique()
     n_samples = cohort["sample_id"].nunique()
 
     st.markdown(
-        f"**Cohort:** {analysis.COHORT['condition']} patients treated with "
-        f"{analysis.COHORT['treatment']}, {analysis.COHORT['sample_type']} samples "
+        f"**Cohort:** {condition} patients treated with {treatment}, "
+        f"{analysis.COHORT['sample_type']} samples "
         f"only ({n_subjects:,} subjects, {n_samples:,} samples). Each population's "
         "relative frequency is compared between responders and non-responders "
         "with a two-sided Mann–Whitney U test. A population is marked significant "
@@ -160,7 +200,7 @@ def render_statistical_analysis() -> None:
     render_results_table(results)
 
     st.subheader("Findings")
-    render_findings(results, unit)
+    render_findings(cohort, results, unit)
 
 
 def boxplots(data: pd.DataFrame, results: pd.DataFrame) -> alt.FacetChart:
@@ -169,7 +209,7 @@ def boxplots(data: pd.DataFrame, results: pd.DataFrame) -> alt.FacetChart:
     Panel titles carry the p-value, with * when significant, so the chart and
     the table can't disagree."""
     titles = {
-        row.population: f"{row.population}  p = {row.p_value:.3f}"
+        row.population: f"{row.population}  {format_p(row.p_value)}"
         + (" *" if row.significant else "")
         for row in results.itertuples()
     }
@@ -267,8 +307,10 @@ def render_results_table(results: pd.DataFrame) -> None:
     )
 
 
-def render_findings(results: pd.DataFrame, unit: str) -> None:
-    """Findings written from the results table, then the fixed caveats."""
+def render_findings(cohort: pd.DataFrame, results: pd.DataFrame, unit: str) -> None:
+    """Findings written from the results table, then the caveats. The caveats
+    that depend on the data (multiple testing, effect size, timing) are
+    computed for the chosen cohort, not written for one cohort."""
     significant = results[results["significant"]]
     if significant.empty:
         st.markdown(
@@ -279,7 +321,7 @@ def render_findings(results: pd.DataFrame, unit: str) -> None:
         direction = "higher" if row.median_diff > 0 else "lower"
         st.markdown(
             f"- **{row.population}** differs significantly between responders and "
-            f"non-responders (p = {row.p_value:.3f}), {direction} in responders "
+            f"non-responders ({format_p(row.p_value)}), {direction} in responders "
             f"(median {row.median_responders:.2f}% vs "
             f"{row.median_non_responders:.2f}%, effect size "
             f"{row.effect_size:+.3f})."
@@ -294,15 +336,15 @@ def render_findings(results: pd.DataFrame, unit: str) -> None:
             "No population survives Benjamini–Hochberg FDR correction (q < "
             f"{analysis.ALPHA})."
             if not results["fdr_significant"].any()
-            else "Check the q-value column: only populations that survive "
-            "FDR correction are robust to testing several populations at once."
+            else "Surviving Benjamini–Hochberg FDR correction (q < "
+            f"{analysis.ALPHA}): "
+            + ", ".join(results.loc[results["fdr_significant"], "population"])
+            + ". Populations with p < "
+            f"{analysis.ALPHA} but not q < {analysis.ALPHA} are weaker evidence, "
+            "because several populations are tested at once."
         ),
-        "**Effect size.** The differences are small (effect sizes near 0, a "
-        "fraction of a percentage point in the median). A large cohort can "
-        "detect differences too small to matter clinically.",
-        "**Timing.** The difference is not present at day 0; it appears on "
-        "treatment. These are differences between the groups, not predictors "
-        "of response.",
+        effect_size_caveat(results),
+        timing_caveat(cohort, significant, unit),
     ]
     if unit in analysis.TIMEPOINT_UNITS:
         caveats.insert(
@@ -311,6 +353,66 @@ def render_findings(results: pd.DataFrame, unit: str) -> None:
             "three days' tests together.",
         )
     st.markdown("\n".join(f"- {c}" for c in caveats))
+
+
+def format_p(p: float) -> str:
+    """p-value for text: three decimals, or p < 0.001 when it would show 0.000."""
+    return "p < 0.001" if p < 0.001 else f"p = {p:.3f}"
+
+
+# Rank-biserial correlation below this is conventionally a small effect
+# (0.1 to 0.3 small, 0.3 to 0.5 medium, above 0.5 large).
+SMALL_EFFECT = 0.3
+
+
+def effect_size_caveat(results: pd.DataFrame) -> str:
+    """How big the largest difference is, so a significant p-value isn't read
+    as a large effect."""
+    if results.empty:
+        return "**Effect size.** No populations to compare."
+    largest = results.loc[results["effect_size"].abs().idxmax()]
+    text = (
+        f"**Effect size.** The largest difference is in {largest.population} "
+        f"(effect size {largest.effect_size:+.3f}, median difference "
+        f"{largest.median_diff:+.2f} percentage points)."
+    )
+    if abs(largest.effect_size) < SMALL_EFFECT:
+        text += (
+            f" All differences are small (effect size under {SMALL_EFFECT}). "
+            "A large cohort can detect differences "
+            "too small to matter clinically."
+        )
+    return text
+
+
+def timing_caveat(cohort: pd.DataFrame, significant: pd.DataFrame, unit: str) -> str:
+    """Whether each significant population already differs at day 0, before
+    treatment has had an effect."""
+    framing = "These are differences between the groups, not predictors of response."
+    if significant.empty or unit == "day_0":
+        return f"**Timing.** {framing}"
+    day_0 = analysis.analyze(cohort, "day_0").set_index("population")
+    parts = []
+    for population in significant["population"]:
+        if population not in day_0.index:
+            continue
+        p = day_0.at[population, "p_value"]
+        if p < analysis.ALPHA:
+            parts.append(f"{population} already differs at day 0 ({format_p(p)})")
+        else:
+            parts.append(
+                f"{population} does not differ at day 0 ({format_p(p)}), so the "
+                "difference appears on treatment"
+            )
+    if not parts:
+        return f"**Timing.** {framing}"
+    return f"**Timing.** {'; '.join(parts)}. {framing}"
+
+
+def render_subset_analysis() -> None:
+    """Part 4: data subset analysis."""
+    st.header("Data subset analysis")
+    st.info("Part 4 analysis coming soon.")
 
 
 main()

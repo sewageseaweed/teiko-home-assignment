@@ -120,6 +120,12 @@ GROUP_ORDER = ["Responder", "Non-responder"]
 GROUP_COLORS = ["#257de0", "#f47230"]
 
 
+def default_index(options: list, value: str):
+    """Position of value in options, for a selectbox default; None (an empty
+    box) if the database doesn't have it."""
+    return options.index(value) if value in options else None
+
+
 def render_statistical_analysis() -> None:
     """Part 3: responders vs non-responders for a chosen condition and
     treatment, PBMC samples. Every chart, table and finding below the
@@ -132,20 +138,23 @@ def render_statistical_analysis() -> None:
         st.warning("No cohort in the database has both responders and non-responders.")
         return
 
-    # No default selection: the user picks the cohort. Treatment choices
-    # depend on the condition, so only comparable pairs can be chosen.
+    # Defaults to the assignment's cohort (analysis.COHORT: melanoma,
+    # miraclib); the user can pick any other comparable pair. Treatment
+    # choices depend on the condition, so only comparable pairs can be chosen.
+    # If the database has no such cohort, the box starts empty instead.
     col_condition, col_treatment, _ = st.columns([1, 1, 2])
+    conditions = sorted(cohorts["condition"].unique())
     condition = col_condition.selectbox(
         "Condition",
-        options=sorted(cohorts["condition"].unique()),
-        index=None,
+        options=conditions,
+        index=default_index(conditions, analysis.COHORT["condition"]),
         placeholder="Choose a condition",
     )
     treatments = sorted(cohorts.loc[cohorts["condition"] == condition, "treatment"])
     treatment = col_treatment.selectbox(
         "Treatment",
         options=treatments,
-        index=None,
+        index=default_index(treatments, analysis.COHORT["treatment"]),
         placeholder="Choose a treatment" if condition else "Choose a condition first",
         disabled=condition is None,
     )

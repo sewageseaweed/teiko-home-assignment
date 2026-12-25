@@ -3,3 +3,6 @@ pipeline:
 
 dashboard:
 	streamlit run app.py
+
+subset:
+	python subset.py

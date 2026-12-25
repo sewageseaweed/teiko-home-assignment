@@ -10,6 +10,11 @@ Part 3 tab: do population frequencies differ between responders and
 non-responders, for a condition and treatment the user chooses (PBMC samples)?
 The statistics live in analysis.py; this file only displays them.
 
+Part 4 tab: for a subset chosen by project, condition, treatment, sample
+type and time from treatment start, how many samples come from each project,
+and how many subjects are responders and of each sex? The queries live in
+subset.py.
+
 Usage:
     python load_data.py      # build cell-count.db first (or: make pipeline)
     streamlit run app.py     # or: make dashboard
@@ -24,6 +29,7 @@ import streamlit as st
 
 import analysis
 import frequencies
+import subset
 
 DB_PATH = Path(__file__).parent / "cell-count.db"
 
@@ -418,10 +424,141 @@ def timing_caveat(cohort: pd.DataFrame, significant: pd.DataFrame, unit: str) ->
     return f"**Timing.** {'; '.join(parts)}. {framing}"
 
 
+@st.cache_data
+def load_filter_options(db_mtime: float, filter_names: tuple) -> dict:
+    """The Part 4 filter choices, from the data. db_mtime and filter_names are
+    only cache keys. st.cache_data keys on this function's own source, not on
+    subset.py, so without filter_names a filter added to subset.FILTERS would
+    get options cached before it existed (KeyError in the widget loop)."""
+    conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+    try:
+        return subset.list_filter_options(conn)
+    finally:
+        conn.close()
+
+
+@st.cache_data
+def load_subset_cached(db_mtime: float, filters: tuple) -> tuple:
+    """(samples, summary) for one Part 4 selection. filters is a tuple of
+    (name, values tuple) pairs so it can be hashed; db_mtime is only a cache
+    key."""
+    selection = dict(filters)
+    conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+    try:
+        return subset.load_samples(conn, selection), subset.load_summary(conn, selection)
+    finally:
+        conn.close()
+
+
+# Part 4 filter widgets: name -> (label, placeholder shown when blank). A blank
+# filter means all values, and the placeholder says so.
+SUBSET_FILTER_WIDGETS = {
+    "project": ("Project", "All projects"),
+    "condition": ("Condition", "All conditions"),
+    "treatment": ("Treatment", "All treatments"),
+    "sample_type": ("Sample type", "All sample types"),
+    "time_from_treatment_start": ("Time from treatment start (days)", "All timepoints"),
+}
+
+SUBSET_SUMMARIES = {
+    "project": ("Samples per project", "Project"),
+    "response": ("Subjects by response", "Response"),
+    "sex": ("Subjects by sex", "Sex"),
+}
+
+
 def render_subset_analysis() -> None:
-    """Part 4: data subset analysis."""
+    """Part 4: choose a subset of samples, then count samples per project and
+    subjects by response and by sex. The queries live in subset.py."""
     st.header("Data subset analysis")
-    st.info("Part 4 analysis coming soon.")
+
+    db_mtime = DB_PATH.stat().st_mtime
+    options = load_filter_options(db_mtime, tuple(subset.FILTERS))
+
+    # Preselected with the assignment's subset; a blank filter means all values.
+    filters = {}
+    for column, (name, (label, placeholder)) in zip(
+        st.columns(len(SUBSET_FILTER_WIDGETS)), SUBSET_FILTER_WIDGETS.items()
+    ):
+        filters[name] = column.multiselect(
+            label,
+            options=options[name],
+            default=[v for v in subset.DEFAULT_FILTERS[name] if v in options[name]],
+            placeholder=placeholder,
+            key=f"subset_{name}",
+        )
+    st.caption("A blank filter is not applied: it includes every value.")
+
+    samples, summary = load_subset_cached(
+        db_mtime, tuple((name, tuple(values)) for name, values in filters.items())
+    )
+    if samples.empty:
+        st.warning("No samples match these filters. Widen or clear a filter.")
+        return
+
+    rate, ratio = subset.response_rate(summary), subset.sex_ratio(summary)
+    col_samples, col_subjects, col_rate, col_ratio = st.columns(4)
+    col_samples.metric("Samples", f"{len(samples):,}")
+    col_subjects.metric("Subjects", f"{samples['subject_id'].nunique():,}")
+    col_rate.metric(
+        "Response rate (treated subjects)",
+        f"{rate:.1f}%" if rate is not None else "—",
+        help="Responders ÷ (responders + non-responders). Untreated subjects "
+        "have no response, so they are left out.",
+    )
+    col_ratio.metric(
+        "Male-to-female ratio",
+        f"{ratio:.2f} : 1" if ratio is not None else "—",
+        help="Males per female, counted in subjects.",
+    )
+
+    for column, (dimension, (title, value_label)) in zip(
+        st.columns(len(SUBSET_SUMMARIES)), SUBSET_SUMMARIES.items()
+    ):
+        column.subheader(title)
+        column.dataframe(
+            summary.loc[
+                summary["dimension"] == dimension,
+                ["label", "n_samples", "n_subjects", "pct_subjects"],
+            ],
+            hide_index=True,
+            width="stretch",
+            column_config={
+                "label": st.column_config.TextColumn(value_label),
+                "n_samples": st.column_config.NumberColumn("samples", format="%d"),
+                "n_subjects": st.column_config.NumberColumn("subjects", format="%d"),
+                "pct_subjects": st.column_config.NumberColumn(
+                    "% of subjects", format="%.1f%%"
+                ),
+            },
+        )
+    st.caption(
+        "Projects answer how many samples; response and sex answer how many "
+        "subjects. Each subject has a sample at up to three timepoints, so the "
+        "two counts differ when more than one timepoint is selected. "
+        "Percentages are of the subset's subjects."
+    )
+
+    st.subheader("Samples")
+    st.dataframe(
+        samples,
+        hide_index=True,
+        width="stretch",
+        column_config={
+            "sample_id": st.column_config.TextColumn("sample"),
+            "subject_id": st.column_config.TextColumn("subject"),
+            "sample_type": st.column_config.TextColumn("sample type"),
+            "time_from_treatment_start": st.column_config.NumberColumn(
+                "day", format="%d"
+            ),
+        },
+    )
+    st.download_button(
+        "Download samples (CSV)",
+        samples.to_csv(index=False).encode("utf-8"),
+        file_name="subset-samples.csv",
+        mime="text/csv",
+    )
 
 
 main()

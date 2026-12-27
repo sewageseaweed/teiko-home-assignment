@@ -134,7 +134,10 @@ Each arrow runs from a foreign key to the primary key it references: `samples.su
 
 ## Part 3: responders vs non-responders
 
-**Question:** for melanoma patients on miraclib (PBMC samples), which populations' relative frequencies differ between responders and non-responders? The dashboard defaults to this cohort, and the user can choose any other condition and treatment that has both response groups.
+> [!NOTE]
+> This tab is interactive, but it opens with the settings that answer the assignment's question: melanoma, miraclib, PBMC samples, with the per-subject mean as the observation unit. You can switch to any other condition and treatment that has both responders and non-responders, or to another observation unit (pooled samples, or day 0, 7 or 14), and the box plots, results table and findings update to match. Reload the page to return to the defaults. `python analysis.py` prints the default results from the command line.
+
+**Question:** for melanoma patients on miraclib (PBMC samples), which populations' relative frequencies differ between responders and non-responders?
 
 **Assumptions:**
 
@@ -164,6 +167,9 @@ Each arrow runs from a foreign key to the primary key it references: `samples.su
 - Sample type is fixed to PBMC, as the assignment asks. The code accepts other sample types.
 
 ## Part 4: data subset analysis
+
+> [!NOTE]
+> This tab is interactive, but its filters open preselected with the assignment's subset: melanoma, miraclib, PBMC, day 0, all projects. You can change any filter (project, condition, treatment, sample type, time from treatment start), and the counts, summaries and sample table update to match. Reload the page to return to the defaults. `python subset.py` prints the default results from the command line.
 
 **Question:** for melanoma, miraclib, PBMC samples at baseline (day 0), how many samples come from each project, and how many subjects are responders, non-responders, males and females?
 

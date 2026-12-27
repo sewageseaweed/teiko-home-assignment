@@ -1,3 +1,5 @@
+.PHONY: setup pipeline dashboard test
+
 setup:
 	pip install -r requirements.txt
 

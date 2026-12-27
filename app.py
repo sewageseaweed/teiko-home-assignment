@@ -510,4 +510,7 @@ def render_subset_analysis() -> None:
     )
 
 
-main()
+# `streamlit run app.py` runs this file as __main__, so the dashboard renders.
+# Importing app (for example from a test) only defines the functions.
+if __name__ == "__main__":
+    main()

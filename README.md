@@ -11,18 +11,15 @@ A pipeline that loads `cell-count.csv` into SQLite, and a Streamlit dashboard th
 
 1. On the repository page, click **Code → Codespaces → Create codespace on main**. A VS Code editor opens in the browser, with a terminal at the bottom.
 
-2. Check the Python and SQLite versions:
+2. Wait for the setup to finish. The repository's `.devcontainer/devcontainer.json` builds the codespace with Python 3.9, then runs `make setup` (`pip install -r requirements.txt`) automatically. This takes a few minutes the first time.
+
+   Python 3.9 is pinned because it's the version the project was developed and tested on, and the packages in `requirements.txt` (for example `scipy==1.13.1`) support Python 3.9 to 3.12. Codespaces' default image now ships a newer Python, which they don't support. The image's SQLite is 3.40; the database's `STRICT` tables need 3.37 or newer.
+
+3. Check the versions, and install the dependencies if the setup didn't:
 
    ```bash
-   python --version                                         # 3.9 to 3.12
+   python --version                                         # 3.9
    python -c "import sqlite3; print(sqlite3.sqlite_version)" # 3.37 or newer
-   ```
-
-   The pinned packages (for example `scipy==1.13.1`) support Python 3.9 to 3.12. The database uses `STRICT` tables, which need SQLite 3.37 or newer.
-
-3. Install the dependencies:
-
-   ```bash
    make setup           # runs: pip install -r requirements.txt
    ```
 

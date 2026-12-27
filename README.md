@@ -100,7 +100,7 @@ Each arrow runs from a foreign key to the primary key it references: `samples.su
 
 - **Normalized to 3NF.** Treatment, response and project describe the subject, not the sample. Storing them on every sample would let copies disagree (one sample says `yes`, another `no`).
 - **Cell counts in long format.** Populations are rows, not columns, and the loader treats every non-metadata CSV column as a population. A new population needs no schema or code change.
-- **The database enforces the rules.** `STRICT` tables make declared types binding. CHECK constraints cover age, count, sex and response, and the named constraint `response_iff_treated` requires untreated subjects to have no response and treated subjects to have one.
+- **The database enforces the rules.** `STRICT` tables make declared types binding. CHECK constraints cover age, count, sex and response, and keep subject IDs, sample IDs and population names from being blank. The named constraint `response_iff_treated` requires untreated subjects to have no response and treated subjects to have one.
 - **Rebuilt from the CSV on every run, then swapped in atomically.** The CSV is the source of truth. A failed load leaves the existing database untouched. Upserts were tried and rejected: they silently overwrote duplicate samples and never removed rows deleted from the CSV.
 - **Clear errors.** Bad input stops the load with the file, line and column (for example `line 3: duplicate sample 's1' (first seen on line 2)`).
 

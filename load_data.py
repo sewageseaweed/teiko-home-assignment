@@ -22,7 +22,7 @@ METADATA_COLUMNS = (
 
 SCHEMA = """
 CREATE TABLE subjects (
-    subject_id  TEXT PRIMARY KEY,
+    subject_id  TEXT PRIMARY KEY CHECK (subject_id <> ''),
     project     TEXT    NOT NULL,
     condition   TEXT    NOT NULL,
     age         INTEGER NOT NULL CHECK (age >= 0),
@@ -35,7 +35,7 @@ CREATE TABLE subjects (
 ) STRICT;
 
 CREATE TABLE samples (
-    sample_id                  TEXT PRIMARY KEY,
+    sample_id                  TEXT PRIMARY KEY CHECK (sample_id <> ''),
     subject_id                 TEXT    NOT NULL REFERENCES subjects (subject_id),
     sample_type                TEXT    NOT NULL,
     time_from_treatment_start  INTEGER NOT NULL
@@ -134,6 +134,11 @@ def insert_rows(conn: sqlite3.Connection, csv_path: Path) -> tuple:
                 # Trim surrounding whitespace so "M " passes the sex check and
                 # " sbj000" doesn't become a second subject.
                 row = {k: v.strip() for k, v in row.items()}
+
+                # Error if subject or sample or missing
+                for column in ("subject", "sample"):
+                    if not row[column]:
+                        raise ValueError(f"column {column!r} is blank")
 
                 sample_id = row["sample"]
                 if sample_id in sample_lines:

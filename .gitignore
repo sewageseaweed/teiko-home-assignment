@@ -3,3 +3,4 @@ venv/
 env/
 ENV/
 .DS_Store
+.pytest_cache

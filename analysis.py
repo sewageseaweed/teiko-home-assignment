@@ -1,8 +1,4 @@
-"""Part 3: compare cell population relative frequencies between responders and
-non-responders, for one condition and treatment (PBMC samples by default).
-
-This module has no Streamlit dependency, so the dashboard and the command line
-share the same numbers. See part3-stat-analysis.md for the design.
+"""Part 3: responders vs non-responders, per cell population.
 
 Usage:
     python analysis.py                                    # melanoma, miraclib
@@ -91,7 +87,6 @@ RESULT_COLUMNS = [
 def list_comparable_cohorts(
     conn: sqlite3.Connection, sample_type: str = COHORT["sample_type"]
 ) -> pd.DataFrame:
-    """Columns condition, treatment: every pair with both response groups."""
     return pd.read_sql_query(COMPARABLE_COHORTS_QUERY, conn, params=(sample_type,))
 
 
@@ -101,18 +96,13 @@ def load_cohort(
     treatment: str = COHORT["treatment"],
     sample_type: str = COHORT["sample_type"],
 ) -> pd.DataFrame:
-    """One row per (sample, population) in the cohort."""
     return pd.read_sql_query(
         COHORT_QUERY, conn, params=(condition, treatment, sample_type)
     )
 
 
 def aggregate(cohort: pd.DataFrame, unit: str) -> pd.DataFrame:
-    """Reduce the cohort to one row per (observation, population) for a unit.
-
-    Returns columns: observation_id, response, population, percentage.
-    Samples whose percentage is NULL (all counts zero) are dropped.
-    """
+    """One row per (observation, population); all-zero samples are dropped."""
     df = cohort.dropna(subset=["percentage"])
     if unit == "subject_mean":
         out = df.groupby(["subject_id", "response", "population"], as_index=False)[
@@ -132,15 +122,7 @@ def aggregate(cohort: pd.DataFrame, unit: str) -> pd.DataFrame:
 
 
 def compare_groups(df: pd.DataFrame) -> pd.DataFrame:
-    """Two-sided Mann-Whitney U test per population, responders vs non-responders.
-
-    Takes the output of aggregate(). Returns one row per population with raw
-    p-values; q-values are added by add_q_values() so the caller decides the
-    family of tests they are corrected over.
-
-    effect_size is the rank-biserial correlation, 2U/(n1*n2) - 1, with U for
-    responders: positive means responders tend to be higher.
-    """
+    """Mann-Whitney U per population. effect_size is rank-biserial; positive = responders higher."""
     rows: List[dict] = []
     for population, group in df.groupby("population", sort=True):
         yes = group.loc[group["response"] == "yes", "percentage"]
@@ -164,8 +146,6 @@ def compare_groups(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def add_q_values(results: pd.DataFrame) -> pd.DataFrame:
-    """Add Benjamini-Hochberg q-values over every row of results, and the
-    significance flags (raw p and FDR-corrected)."""
     out = results.copy()
     out["q_value"] = (
         false_discovery_control(out["p_value"], method="bh") if len(out) else []
@@ -176,12 +156,7 @@ def add_q_values(results: pd.DataFrame) -> pd.DataFrame:
 
 
 def analyze(cohort: pd.DataFrame, unit: str) -> pd.DataFrame:
-    """Test every population for one unit, sorted by p-value.
-
-    For a single timepoint, the BH correction runs over all timepoints'
-    tests together (3 days x populations), since those are one family of
-    comparisons. Otherwise it runs over the populations alone.
-    """
+    """For a single day, BH corrects across all days x populations, not that day alone."""
     if unit in TIMEPOINT_UNITS:
         per_day = []
         for day_unit in TIMEPOINT_UNITS:

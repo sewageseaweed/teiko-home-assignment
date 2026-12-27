@@ -6,3 +6,6 @@ pipeline:
 
 dashboard:
 	streamlit run app.py
+
+test:
+	pytest

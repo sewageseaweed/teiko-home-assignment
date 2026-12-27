@@ -1,14 +1,4 @@
-"""Relative frequency of each cell population in each sample: the one
-definition shared by the Part 2 table and the Part 3 statistics.
-
-A population's relative frequency is its count as a percentage of the
-sample's total count, summed over every population the sample has. Both
-tabs build their queries on FREQUENCIES_CTE, so a change to the definition
-reaches both, and the two can't disagree.
-
-No Streamlit dependency, so it can be imported by app.py, analysis.py and
-scripts alike.
-"""
+"""Relative frequency of each population per sample, shared by Parts 2 and 3."""
 
 import sqlite3
 
@@ -52,5 +42,4 @@ ORDER BY sample_id, population
 
 
 def load_frequencies(conn: sqlite3.Connection) -> pd.DataFrame:
-    """Part 2 table: sample, total_count, population, count, percentage."""
     return pd.read_sql_query(FREQUENCY_QUERY, conn)

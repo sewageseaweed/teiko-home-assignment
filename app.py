@@ -1,20 +1,5 @@
 """Streamlit dashboard for cell-count.db.
 
-Part 2 tab: what is the frequency of each cell type in each sample? One row
-per (sample, population), with the sample's total cell count and the
-population's share of it as a percentage. Populations are read from the
-database, not hardcoded, so a population added to the CSV appears here with no
-code change.
-
-Part 3 tab: do population frequencies differ between responders and
-non-responders, for a condition and treatment the user chooses (PBMC samples)?
-The statistics live in analysis.py; this file only displays them.
-
-Part 4 tab: for a subset chosen by project, condition, treatment, sample
-type and time from treatment start, how many samples come from each project,
-and how many subjects are responders and of each sex? The queries live in
-subset.py.
-
 Usage:
     python load_data.py      # build cell-count.db first (or: make pipeline)
     streamlit run app.py     # or: make dashboard
@@ -36,10 +21,6 @@ DB_PATH = Path(__file__).parent / "cell-count.db"
 
 @st.cache_data
 def load_frequencies(db_mtime: float) -> pd.DataFrame:
-    """The Part 2 table, from frequencies.py: the same definition of relative
-    frequency that Part 3 uses. db_mtime is only a cache key: when
-    load_data.py rebuilds the database, its mtime changes and the query runs
-    again."""
     # Read-only: the app must never write to the database.
     conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
     try:
@@ -78,7 +59,6 @@ def main() -> None:
 
 
 def render_data_overview() -> None:
-    """Part 2: frequency of each cell type in each sample."""
     st.header("Cell type frequency per sample")
     df = load_frequencies(DB_PATH.stat().st_mtime)
 
@@ -98,8 +78,6 @@ def render_data_overview() -> None:
 
 @st.cache_data
 def load_comparable_cohorts(db_mtime: float) -> pd.DataFrame:
-    """The (condition, treatment) pairs with both response groups in PBMC
-    samples: the choices in the Part 3 selectors. db_mtime is only a cache key."""
     conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
     try:
         return analysis.list_comparable_cohorts(conn)
@@ -109,7 +87,6 @@ def load_comparable_cohorts(db_mtime: float) -> pd.DataFrame:
 
 @st.cache_data
 def load_cohort_cached(db_mtime: float, condition: str, treatment: str) -> pd.DataFrame:
-    """One Part 3 cohort, PBMC samples. db_mtime is only a cache key."""
     conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
     try:
         return analysis.load_cohort(
@@ -119,23 +96,17 @@ def load_cohort_cached(db_mtime: float, condition: str, treatment: str) -> pd.Da
         conn.close()
 
 
-# Fixed colors per group, the same in every panel: categorical slots 1 and 2
-# of the validated default palette (blue, orange).
+#  blue/orange for responder/non-responder.
 GROUP_LABELS = {"yes": "Responder", "no": "Non-responder"}
 GROUP_ORDER = ["Responder", "Non-responder"]
 GROUP_COLORS = ["#257de0", "#f47230"]
 
 
 def default_index(options: list, value: str):
-    """Position of value in options, for a selectbox default; None (an empty
-    box) if the database doesn't have it."""
     return options.index(value) if value in options else None
 
 
 def render_statistical_analysis() -> None:
-    """Part 3: responders vs non-responders for a chosen condition and
-    treatment, PBMC samples. Every chart, table and finding below the
-    selectors is computed from the chosen cohort."""
     st.header("Responders vs non-responders")
 
     db_mtime = DB_PATH.stat().st_mtime
@@ -219,10 +190,6 @@ def render_statistical_analysis() -> None:
 
 
 def boxplots(data: pd.DataFrame, results: pd.DataFrame) -> alt.FacetChart:
-    """One box plot panel per population, each with its own y-axis.
-
-    Panel titles carry the p-value, with * when significant, so the chart and
-    the table can't disagree."""
     titles = {
         row.population: f"{row.population}  {format_p(row.p_value)}"
         + (" *" if row.significant else "")
@@ -270,8 +237,6 @@ def boxplots(data: pd.DataFrame, results: pd.DataFrame) -> alt.FacetChart:
 
 
 def render_results_table(results: pd.DataFrame) -> None:
-    """The results table, sorted by p-value, with significant rows highlighted."""
-
     def highlight(row: pd.Series) -> list:
         style = "background-color: rgba(37, 125, 224, 0.15)" if row["significant"] else ""
         return [style] * len(row)
@@ -323,9 +288,6 @@ def render_results_table(results: pd.DataFrame) -> None:
 
 
 def render_findings(cohort: pd.DataFrame, results: pd.DataFrame, unit: str) -> None:
-    """Findings written from the results table, then the caveats. The caveats
-    that depend on the data (multiple testing, effect size, timing) are
-    computed for the chosen cohort, not written for one cohort."""
     significant = results[results["significant"]]
     if significant.empty:
         st.markdown(
@@ -333,7 +295,7 @@ def render_findings(cohort: pd.DataFrame, results: pd.DataFrame, unit: str) -> N
             f"non-responders (all p ≥ {analysis.ALPHA})."
         )
     for row in significant.itertuples():
-        direction = "higher" if row.median_diff > 0 else "lower"
+        direction = "higher" if row.effect_size > 0 else "lower"
         st.markdown(
             f"- **{row.population}** differs significantly between responders and "
             f"non-responders ({format_p(row.p_value)}), {direction} in responders "
@@ -371,7 +333,6 @@ def render_findings(cohort: pd.DataFrame, results: pd.DataFrame, unit: str) -> N
 
 
 def format_p(p: float) -> str:
-    """p-value for text: three decimals, or p < 0.001 when it would show 0.000."""
     return "p < 0.001" if p < 0.001 else f"p = {p:.3f}"
 
 
@@ -381,8 +342,6 @@ SMALL_EFFECT = 0.3
 
 
 def effect_size_caveat(results: pd.DataFrame) -> str:
-    """How big the largest difference is, so a significant p-value isn't read
-    as a large effect."""
     if results.empty:
         return "**Effect size.** No populations to compare."
     largest = results.loc[results["effect_size"].abs().idxmax()]
@@ -401,8 +360,6 @@ def effect_size_caveat(results: pd.DataFrame) -> str:
 
 
 def timing_caveat(cohort: pd.DataFrame, significant: pd.DataFrame, unit: str) -> str:
-    """Whether each significant population already differs at day 0, before
-    treatment has had an effect."""
     framing = "These are differences between the groups, not predictors of response."
     if significant.empty or unit == "day_0":
         return f"**Timing.** {framing}"
@@ -426,10 +383,7 @@ def timing_caveat(cohort: pd.DataFrame, significant: pd.DataFrame, unit: str) ->
 
 @st.cache_data
 def load_filter_options(db_mtime: float, filter_names: tuple) -> dict:
-    """The Part 4 filter choices, from the data. db_mtime and filter_names are
-    only cache keys. st.cache_data keys on this function's own source, not on
-    subset.py, so without filter_names a filter added to subset.FILTERS would
-    get options cached before it existed (KeyError in the widget loop)."""
+    """filter_names is a cache key: st.cache_data doesn't see changes to subset.FILTERS."""
     conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
     try:
         return subset.list_filter_options(conn)
@@ -439,9 +393,6 @@ def load_filter_options(db_mtime: float, filter_names: tuple) -> dict:
 
 @st.cache_data
 def load_subset_cached(db_mtime: float, filters: tuple) -> tuple:
-    """(samples, summary) for one Part 4 selection. filters is a tuple of
-    (name, values tuple) pairs so it can be hashed; db_mtime is only a cache
-    key."""
     selection = dict(filters)
     conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
     try:
@@ -468,8 +419,6 @@ SUBSET_SUMMARIES = {
 
 
 def render_subset_analysis() -> None:
-    """Part 4: choose a subset of samples, then count samples per project and
-    subjects by response and by sex. The queries live in subset.py."""
     st.header("Data subset analysis")
 
     db_mtime = DB_PATH.stat().st_mtime

@@ -1,17 +1,4 @@
-"""Create the SQLite database and load cell-count.csv into it.
-
-Schema (3 tables):
-    subjects     one row per subject: project, condition, age, sex, treatment, response
-    samples      one row per sample:  subject, sample type, time from treatment start
-    cell_counts  one row per (sample, population): long format
-
-Populations are not hardcoded. Every CSV column that isn't a subject or sample
-field is treated as a population, so adding one to the CSV needs no schema or
-code change.
-
-The CSV is the source of truth, so every run rebuilds the database from it: it
-is written to a temporary file and swapped in only once fully loaded. If
-anything fails, the existing database is left untouched.
+"""Build cell-count.db from cell-count.csv.
 
 Usage:
     python load_data.py
@@ -81,7 +68,7 @@ INSERT_COUNTS = (
 
 
 class LoadError(Exception):
-    """A problem in the input, reported with the CSV line it came from."""
+    """Bad input, reported with its CSV line."""
 
 
 def to_int(row: dict, column: str) -> int:

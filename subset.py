@@ -1,9 +1,4 @@
-"""Part 4: pick a subset of samples by project, condition, treatment, sample
-type and time from treatment start, then count samples per project and subjects by
-response and by sex.
-
-This module has no Streamlit dependency, so the dashboard and the command line
-share the same numbers. See part4-data-subset-analysis.md for the design.
+"""Part 4: sample and subject counts for a filtered subset.
 
 Usage:
     python subset.py                       # melanoma, miraclib, PBMC, day 0
@@ -111,15 +106,12 @@ ORDER BY dimension_order, value_order, value
 
 
 def label(dimension: str, value) -> str:
-    """The readable label for a stored value; the value itself if it has none.
-    SQL NULL may arrive as None or NaN; both mean NULL."""
     if pd.isna(value):
         value = None
     return LABELS.get(dimension, {}).get(value, value)
 
 
 def list_filter_options(conn: sqlite3.Connection) -> Dict[str, list]:
-    """The distinct values of each filter column, sorted."""
     options = {}
     for name, (qualified, table, _) in FILTERS.items():
         column = qualified.split(".", 1)[1]
@@ -131,9 +123,6 @@ def list_filter_options(conn: sqlite3.Connection) -> Dict[str, list]:
 
 
 def build_subset_cte(filters: Filters) -> Tuple[str, list]:
-    """The subset CTE and its parameters: one IN (...) per filter with values
-    selected. A blank filter adds no clause. Only the placeholder count depends
-    on the selection; the values are always parameters."""
     unknown = set(filters) - set(FILTERS)
     if unknown:
         raise ValueError(f"unknown filter(s) {sorted(unknown)}; expected {list(FILTERS)}")
@@ -149,7 +138,6 @@ def build_subset_cte(filters: Filters) -> Tuple[str, list]:
 
 
 def load_samples(conn: sqlite3.Connection, filters: Filters) -> pd.DataFrame:
-    """Every sample in the subset, with response and sex as readable labels."""
     cte, params = build_subset_cte(filters)
     df = pd.read_sql_query(cte + SAMPLES_QUERY, conn, params=params)
     for column in LABELS:
@@ -158,10 +146,6 @@ def load_samples(conn: sqlite3.Connection, filters: Filters) -> pd.DataFrame:
 
 
 def load_summary(conn: sqlite3.Connection, filters: Filters) -> pd.DataFrame:
-    """Samples per project, subjects by response and by sex, in display order.
-
-    Columns: dimension, value (as stored), label (readable), n_samples,
-    n_subjects, pct_subjects."""
     cte, params = build_subset_cte(filters)
     df = pd.read_sql_query(cte + SUMMARY_QUERY, conn, params=params)
     df.insert(
@@ -171,22 +155,18 @@ def load_summary(conn: sqlite3.Connection, filters: Filters) -> pd.DataFrame:
 
 
 def _subjects(summary: pd.DataFrame, dimension: str, value: str) -> int:
-    """n_subjects for one stored value of one dimension (0 if absent)."""
     rows = summary[(summary["dimension"] == dimension) & (summary["value"] == value)]
     return int(rows["n_subjects"].sum())
 
 
 def response_rate(summary: pd.DataFrame) -> Optional[float]:
-    """Responders as a percentage of treated subjects (responders plus
-    non-responders). Untreated subjects have no response, so they are left
-    out. None if the subset has no treated subjects."""
+    """Responders as a % of treated subjects; None if there are none."""
     responders = _subjects(summary, "response", "yes")
     treated = responders + _subjects(summary, "response", "no")
     return 100.0 * responders / treated if treated else None
 
 
 def sex_ratio(summary: pd.DataFrame) -> Optional[float]:
-    """Males per female. None if the subset has no females."""
     females = _subjects(summary, "sex", "F")
     return _subjects(summary, "sex", "M") / females if females else None
 

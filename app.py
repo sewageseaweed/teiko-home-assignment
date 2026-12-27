@@ -5,6 +5,7 @@ Usage:
     streamlit run app.py     # or: make dashboard
 """
 
+import re
 import sqlite3
 from pathlib import Path
 
@@ -58,16 +59,66 @@ def main() -> None:
         render_subset_analysis()
 
 
+def natural_key(value: str) -> list:
+    """Sort key that orders embedded numbers by value: sbj2 before sbj10."""
+    return [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", value)]
+
+
+def filter_frequencies(
+    df: pd.DataFrame, samples=(), subjects=(), populations=()
+) -> pd.DataFrame:
+    """Rows of the Part 2 table for the chosen samples, subjects and
+    populations. A blank filter means all values, and the filters combine (a
+    row must match all of them). Only rows are removed: total_count and
+    percentage were computed over every population in the sample, so they
+    don't change."""
+    mask = pd.Series(True, index=df.index)
+    if samples:
+        mask &= df["sample"].isin(samples)
+    if subjects:
+        mask &= df["subject"].isin(subjects)
+    if populations:
+        mask &= df["population"].isin(populations)
+    return df[mask]
+
+
 def render_data_overview() -> None:
     st.header("Cell type frequency per sample")
     df = load_frequencies(DB_PATH.stat().st_mtime)
 
+    col_sample, col_subject, col_population = st.columns(3)
+    samples = col_sample.multiselect(
+        "Sample",
+        options=sorted(df["sample"].unique(), key=natural_key),
+        placeholder="All samples",
+        key="overview_sample",
+    )
+    subjects = col_subject.multiselect(
+        "Subject",
+        options=sorted(df["subject"].unique(), key=natural_key),
+        placeholder="All subjects",
+        key="overview_subject",
+    )
+    populations = col_population.multiselect(
+        "Population",
+        options=sorted(df["population"].unique()),
+        placeholder="All populations",
+        key="overview_population",
+    )
+    shown = filter_frequencies(df, samples, subjects, populations)
+    st.caption(
+        f"Showing {len(shown):,} of {len(df):,} rows. A blank filter includes every "
+        "value. Percentages are always of the sample's total over all populations, "
+        "so filtering populations doesn't change them."
+    )
+
     st.dataframe(
-        df,
+        shown,
         hide_index=True,
         width="stretch",
         column_config={
             "sample": st.column_config.TextColumn("sample"),
+            "subject": st.column_config.TextColumn("subject"),
             "total_count": st.column_config.NumberColumn("total_count", format="%d"),
             "population": st.column_config.TextColumn("population"),
             "count": st.column_config.NumberColumn("count", format="%d"),

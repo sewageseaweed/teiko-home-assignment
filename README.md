@@ -118,7 +118,9 @@ Each arrow runs from a foreign key to the primary key it references: `samples.su
 
 **Assumption:** a population's relative frequency is its count as a percentage of the sample's total count, summed over every population the sample has.
 
-**Design:** one table with one row per sample and population: `sample`, `total_count`, `population`, `count`, `percentage` (52,500 rows). It is computed in SQL with a window function (`SUM(count) OVER (PARTITION BY sample_id)`) in `frequencies.py`.
+**Design:** one table with one row per sample and population: `sample`, `subject`, `total_count`, `population`, `count`, `percentage` (52,500 rows). It is computed in SQL with a window function (`SUM(count) OVER (PARTITION BY sample_id)`) in `frequencies.py`.
+
+Three filters narrow the table: **sample**, **subject** and **population**. Each is a multiselect, a blank filter means all values (as in Part 4), and the filters combine, so a row must match all of them. Subject IDs are sorted by their number (`sbj2` before `sbj10`). Filtering happens in pandas on the cached table, so it doesn't re-query the database.
 
 **Reasoning:**
 
@@ -127,7 +129,11 @@ Each arrow runs from a foreign key to the primary key it references: `samples.su
 - Populations are read from the data, not hardcoded.
 - `NULLIF` avoids dividing by zero for a sample whose counts are all zero.
 
-**Tradeoffs:** a plain table, with no filters, charts or download. That answers the question as asked. The checks (row counts, percentages summing to 100 per sample, totals matching) were run by hand, not as an automated test.
+**Tradeoffs:**
+
+- **Filters hide rows; they never recompute percentages.** Showing only `b_cell` still shows each B-cell count as a share of all five populations, not 100%. This keeps the table consistent with Parts 3 and 4, and the caption above the table says so.
+- **A `subject` column was added** so the subject filter's results can be read. The five columns the question asks for are unchanged and in the same order.
+- No charts or download. The table answers the question as asked.
 
 ## Part 3: responders vs non-responders
 

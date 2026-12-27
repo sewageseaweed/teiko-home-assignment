@@ -30,13 +30,15 @@ FREQUENCY_QUERY = (
     FREQUENCIES_CTE
     + """
 SELECT
-    sample_id AS sample,
-    total_count,
-    population,
-    count,
-    percentage
-FROM frequencies
-ORDER BY sample_id, population
+    f.sample_id AS sample,
+    sa.subject_id AS subject,
+    f.total_count,
+    f.population,
+    f.count,
+    f.percentage
+FROM frequencies f
+JOIN samples sa ON sa.sample_id = f.sample_id
+ORDER BY f.sample_id, f.population
 """
 )
 

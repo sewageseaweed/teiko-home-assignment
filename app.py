@@ -133,7 +133,7 @@ def load_cohort_cached(
         return analysis.load_cohort(conn, condition, treatment, sample_type)
 
 
-#  blue/orange for responder/non-responder.
+# Responders in blue, non-responders in orange.
 GROUP_LABELS = {
     code: domain.LABELS["response"][code]
     for code in (domain.RESPONDER, domain.NON_RESPONDER)
@@ -166,11 +166,8 @@ def render_statistical_analysis() -> None:
         st.warning("No cohort in the database has both responders and non-responders.")
         return
 
-    # Defaults to the assignment's cohort (analysis.COHORT: melanoma,
-    # miraclib, PBMC); the user can pick any other comparable combination.
-    # Each box's choices depend on the boxes before it, so only comparable
-    # combinations can be chosen. A default the database doesn't have leaves
-    # its box empty instead.
+    # Defaults to the assignment's cohort. Each box only offers values that
+    # are comparable given the boxes before it.
     col_condition, col_treatment, col_sample_type, _ = st.columns([1, 1, 1, 1])
     conditions = cohort_options(cohorts, "condition")
     condition = col_condition.selectbox(

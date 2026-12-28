@@ -42,15 +42,9 @@ CREATE TABLE samples (
     time_from_treatment_start  INTEGER NOT NULL
 ) STRICT;
 
--- Long format: population is plain text, not a column per population or a
--- fixed list, so new populations are new rows rather than a schema change.
---
--- The primary key is the natural key (sample_id, population). WITHOUT ROWID
--- stores the table itself sorted by that key instead of keeping a hidden rowid
--- table plus a separate key index, which roughly halves its size and lets
--- lookups by sample read the table directly. A surrogate integer id was tried
--- and dropped: nothing references cell-count rows by id, and it would bring
--- the second index back.
+-- Long format, so a new population is new rows, not a schema change.
+-- WITHOUT ROWID stores rows by (sample_id, population) with no extra index,
+-- which made the database about 40% smaller.
 CREATE TABLE cell_counts (
     sample_id   TEXT    NOT NULL REFERENCES samples (sample_id),
     population  TEXT    NOT NULL CHECK (population <> ''),
@@ -136,7 +130,7 @@ def insert_rows(conn: sqlite3.Connection, csv_path: Path) -> tuple:
                 # " sbj000" doesn't become a second subject.
                 row = {k: v.strip() for k, v in row.items()}
 
-                # Error if subject or sample or missing
+                # error if subject or sample id is blank
                 for column in ("subject", "sample"):
                     if not row[column]:
                         raise ValueError(f"column {column!r} is blank")

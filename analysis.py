@@ -19,13 +19,11 @@ from frequencies import FREQUENCIES_CTE
 
 ALPHA = 0.05
 
-# The cohort from the assignment: the command-line default. The dashboard
-# lets the user choose the condition, treatment and sample type instead.
+# Command-line default. The dashboard lets the user pick another cohort.
 COHORT = ASSIGNMENT_COHORT
 
-# The (condition, treatment, sample type) combinations that can be compared:
-# those with both responders and non-responders (the two parameters). This
-# leaves out untreated subjects (healthy), whose response is NULL.
+# Cohorts with both responders and non-responders, so healthy (untreated)
+# subjects are left out.
 COMPARABLE_COHORTS_QUERY = """
 SELECT su.condition, su.treatment, sa.sample_type
 FROM subjects su
@@ -36,9 +34,8 @@ HAVING SUM(su.response = ?) > 0
 ORDER BY su.condition, su.treatment, sa.sample_type
 """
 
-# Relative frequency comes from FREQUENCIES_CTE, the definition the Part 2
-# table uses, so the two tabs can't drift apart. The cohort filter runs on the
-# CTE's output, so each sample's total always covers every population it has.
+# Same frequency definition as Part 2. Filtering after the CTE keeps each
+# sample's total over all its populations.
 COHORT_QUERY = FREQUENCIES_CTE + """
 SELECT
     sa.sample_id,
@@ -56,11 +53,9 @@ WHERE su.condition   = ?
 ORDER BY sa.sample_id, f.population
 """
 
-# Observation units: what one data point in a test is. subject_mean is the
-# primary analysis: one value per subject, so the samples from one person
-# aren't counted as independent observations. "sample" pools every sample, and
-# "day_<n>" keeps only the samples taken n days from treatment start. The days
-# come from the cohort (see units), not a fixed list.
+# Observation units: subject_mean (primary: one value per subject, so a
+# person's samples aren't treated as independent), sample (all pooled) and
+# day_<n> (one timepoint; days come from the data).
 DAY_UNIT = re.compile(r"day_(\d+)")
 
 RESULT_COLUMNS = [

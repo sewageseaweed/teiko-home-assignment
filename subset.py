@@ -71,12 +71,9 @@ SAMPLES_QUERY = """
 SELECT * FROM subset ORDER BY sample_id
 """
 
-# UNION ALL with GROUP BY has no guaranteed order, so it is fixed here:
-# projects alphabetically; response and sex in LABELS order (Responder,
-# Non-responder, then Untreated; Female, Male). The codes to order by are the
-# four ? parameters (summary_order_params), so the SQL names no code itself.
-# Percentages are of the subset's distinct subjects; each subject is in
-# exactly one project, response group and sex, so each summary adds to 100%.
+# Fixed row order: projects alphabetically, response and sex in LABELS order
+# (the four ? parameters). Percentages are of distinct subjects, so each
+# summary adds to 100%.
 SUMMARY_QUERY = """
 , totals AS (
     SELECT COUNT(DISTINCT subject_id) AS n FROM subset

@@ -4,14 +4,10 @@ import sqlite3
 
 import pandas as pd
 
-# One row per (sample, population). The total is a window over each sample,
-# so the denominator is always every population the sample has; populations
-# come from the data, not a hardcoded list. 100.0 forces floating-point
-# division, and NULLIF avoids dividing by zero for a sample whose counts are
-# all zero (its percentage is NULL).
-#
-# Queries filter the CTE's output, never cell_counts inside it: the window is
-# computed first, so filtering rows can't shrink a sample's total.
+# One row per (sample, population); the denominator is the sample's total
+# over all its populations. NULLIF gives NULL instead of dividing by zero.
+# Filter the CTE's output, not cell_counts inside it, so a filter can't
+# shrink a sample's total.
 FREQUENCIES_CTE = """
 WITH frequencies AS (
     SELECT

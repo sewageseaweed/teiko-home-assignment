@@ -14,24 +14,25 @@ import pandas as pd
 from scipy.stats import false_discovery_control, mannwhitneyu
 
 import db
+from domain import ASSIGNMENT_COHORT, NON_RESPONDER, RESPONDER
 from frequencies import FREQUENCIES_CTE
 
 ALPHA = 0.05
 
 # The cohort from the assignment: the command-line default. The dashboard
 # lets the user choose the condition, treatment and sample type instead.
-COHORT = {"condition": "melanoma", "treatment": "miraclib", "sample_type": "PBMC"}
+COHORT = ASSIGNMENT_COHORT
 
 # The (condition, treatment, sample type) combinations that can be compared:
-# those with both responders and non-responders. This leaves out untreated
-# subjects (healthy, treatment 'none'), whose response is NULL.
+# those with both responders and non-responders (the two parameters). This
+# leaves out untreated subjects (healthy), whose response is NULL.
 COMPARABLE_COHORTS_QUERY = """
 SELECT su.condition, su.treatment, sa.sample_type
 FROM subjects su
 JOIN samples sa ON sa.subject_id = su.subject_id
 GROUP BY su.condition, su.treatment, sa.sample_type
-HAVING SUM(su.response = 'yes') > 0
-   AND SUM(su.response = 'no')  > 0
+HAVING SUM(su.response = ?) > 0
+   AND SUM(su.response = ?) > 0
 ORDER BY su.condition, su.treatment, sa.sample_type
 """
 
@@ -62,10 +63,6 @@ ORDER BY sa.sample_id, f.population
 # come from the cohort (see units), not a fixed list.
 DAY_UNIT = re.compile(r"day_(\d+)")
 
-# Treatment start. Not an assumption about the data: time_from_treatment_start
-# is measured from it, so day 0 is the pre-treatment baseline by definition.
-BASELINE_DAY = 0
-
 RESULT_COLUMNS = [
     "population",
     "n_responders",
@@ -82,7 +79,9 @@ RESULT_COLUMNS = [
 
 
 def list_comparable_cohorts(conn: sqlite3.Connection) -> pd.DataFrame:
-    return pd.read_sql_query(COMPARABLE_COHORTS_QUERY, conn)
+    return pd.read_sql_query(
+        COMPARABLE_COHORTS_QUERY, conn, params=(RESPONDER, NON_RESPONDER)
+    )
 
 
 def load_cohort(
@@ -151,8 +150,8 @@ def compare_groups(df: pd.DataFrame) -> pd.DataFrame:
     """Mann-Whitney U per population. effect_size is rank-biserial; positive = responders higher."""
     rows: List[dict] = []
     for population, group in df.groupby("population", sort=True):
-        yes = group.loc[group["response"] == "yes", "percentage"]
-        no = group.loc[group["response"] == "no", "percentage"]
+        yes = group.loc[group["response"] == RESPONDER, "percentage"]
+        no = group.loc[group["response"] == NON_RESPONDER, "percentage"]
         if yes.empty or no.empty:
             continue
         u, p = mannwhitneyu(yes, no, alternative="two-sided")
@@ -215,7 +214,7 @@ def main() -> None:
     with db.connect_readonly() as conn:
         cohort = load_cohort(conn, args.condition, args.treatment, args.sample_type)
 
-    if not {"yes", "no"} <= set(cohort["response"].dropna()):
+    if not {RESPONDER, NON_RESPONDER} <= set(cohort["response"].dropna()):
         raise SystemExit(
             f"error: {args.condition} / {args.treatment} has no {args.sample_type} "
             "samples from both responders and non-responders"
@@ -224,10 +223,12 @@ def main() -> None:
     samples = cohort.groupby("response")["sample_id"].nunique()
     print(f"Cohort: {args.condition}, {args.treatment}, {args.sample_type} samples")
     print(
-        f"  responders: {subjects.get('yes', 0)} subjects, {samples.get('yes', 0)} samples"
+        f"  responders: {subjects.get(RESPONDER, 0)} subjects, "
+        f"{samples.get(RESPONDER, 0)} samples"
     )
     print(
-        f"  non-responders: {subjects.get('no', 0)} subjects, {samples.get('no', 0)} samples"
+        f"  non-responders: {subjects.get(NON_RESPONDER, 0)} subjects, "
+        f"{samples.get(NON_RESPONDER, 0)} samples"
     )
 
     with pd.option_context(

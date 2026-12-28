@@ -13,6 +13,7 @@ import streamlit as st
 
 import analysis
 import db
+import domain
 import frequencies
 import subset
 
@@ -133,8 +134,11 @@ def load_cohort_cached(
 
 
 #  blue/orange for responder/non-responder.
-GROUP_LABELS = {"yes": "Responder", "no": "Non-responder"}
-GROUP_ORDER = ["Responder", "Non-responder"]
+GROUP_LABELS = {
+    code: domain.LABELS["response"][code]
+    for code in (domain.RESPONDER, domain.NON_RESPONDER)
+}
+GROUP_ORDER = list(GROUP_LABELS.values())
 GROUP_COLORS = ["#257de0", "#f47230"]
 
 
@@ -238,8 +242,12 @@ def render_statistical_analysis() -> None:
     unit_noun = "subjects" if unit == "subject_mean" else "samples"
     observations = data.drop_duplicates("observation_id")["response"].value_counts()
     col_yes, col_no, _ = st.columns([1, 1, 3])
-    col_yes.metric(f"Responders ({unit_noun})", f"{observations.get('yes', 0):,}")
-    col_no.metric(f"Non-responders ({unit_noun})", f"{observations.get('no', 0):,}")
+    col_yes.metric(
+        f"Responders ({unit_noun})", f"{observations.get(domain.RESPONDER, 0):,}"
+    )
+    col_no.metric(
+        f"Non-responders ({unit_noun})", f"{observations.get(domain.NON_RESPONDER, 0):,}"
+    )
 
     st.subheader("Relative frequency by response")
     st.altair_chart(boxplots(data, results), use_container_width=False)
@@ -425,11 +433,11 @@ def timing_caveat(cohort: pd.DataFrame, significant: pd.DataFrame, unit: str) ->
     """Whether each significant difference is already there at baseline. A
     cohort with no baseline samples gets the framing sentence only."""
     framing = "These are differences between the groups, not predictors of response."
-    baseline_unit = analysis.day_unit(analysis.BASELINE_DAY)
+    baseline_unit = analysis.day_unit(domain.BASELINE_DAY)
     if significant.empty or unit == baseline_unit:
         return f"**Timing.** {framing}"
     baseline = analysis.analyze(cohort, baseline_unit).set_index("population")
-    day = f"day {analysis.BASELINE_DAY}"
+    day = f"day {domain.BASELINE_DAY}"
     parts = []
     for population in significant["population"]:
         if population not in baseline.index:

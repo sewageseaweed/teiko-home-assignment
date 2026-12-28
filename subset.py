@@ -13,6 +13,15 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import pandas as pd
 
 import db
+from domain import (
+    ASSIGNMENT_COHORT,
+    BASELINE_DAY,
+    FEMALE,
+    LABELS,
+    MALE,
+    NON_RESPONDER,
+    RESPONDER,
+)
 
 # The filter columns, in display order: name -> (qualified column, table,
 # Python type of its values). This is the only place the filter columns are
@@ -29,18 +38,12 @@ FILTERS: Dict[str, Tuple[str, str, type]] = {
 # default. No project is selected, so every project is included.
 DEFAULT_FILTERS: Dict[str, List] = {
     "project": [],
-    "condition": ["melanoma"],
-    "treatment": ["miraclib"],
-    "sample_type": ["PBMC"],
-    "time_from_treatment_start": [0],
+    "condition": [ASSIGNMENT_COHORT["condition"]],
+    "treatment": [ASSIGNMENT_COHORT["treatment"]],
+    "sample_type": [ASSIGNMENT_COHORT["sample_type"]],
+    "time_from_treatment_start": [BASELINE_DAY],
 }
 
-# Stored value -> readable label. None is the NULL response of untreated
-# subjects. A value with no label is shown as stored.
-LABELS: Dict[str, Dict[Optional[str], str]] = {
-    "response": {"yes": "Responder", "no": "Non-responder", None: "Untreated (no response)"},
-    "sex": {"F": "Female", "M": "Male"},
-}
 
 # A filter selection: name -> selected values. A missing or empty list means
 # no filter on that column (all values).
@@ -69,7 +72,9 @@ SELECT * FROM subset ORDER BY sample_id
 """
 
 # UNION ALL with GROUP BY has no guaranteed order, so it is fixed here:
-# projects alphabetically; Responder, Non-responder, Untreated; Female, Male.
+# projects alphabetically; response and sex in LABELS order (Responder,
+# Non-responder, then Untreated; Female, Male). The codes to order by are the
+# four ? parameters (summary_order_params), so the SQL names no code itself.
 # Percentages are of the subset's distinct subjects; each subject is in
 # exactly one project, response group and sex, so each summary adds to 100%.
 SUMMARY_QUERY = """
@@ -90,18 +95,25 @@ FROM (
     FROM subset GROUP BY project
     UNION ALL
     SELECT 2, 'response', response,
-           CASE response WHEN 'yes' THEN 1 WHEN 'no' THEN 2 ELSE 3 END,
+           CASE response WHEN ? THEN 1 WHEN ? THEN 2 ELSE 3 END,
            COUNT(*), COUNT(DISTINCT subject_id)
     FROM subset GROUP BY response
     UNION ALL
     SELECT 3, 'sex', sex,
-           CASE sex WHEN 'F' THEN 1 WHEN 'M' THEN 2 ELSE 3 END,
+           CASE sex WHEN ? THEN 1 WHEN ? THEN 2 ELSE 3 END,
            COUNT(*), COUNT(DISTINCT subject_id)
     FROM subset GROUP BY sex
 ) AS s
 CROSS JOIN totals
 ORDER BY dimension_order, value_order, value
 """
+
+
+def summary_order_params() -> list:
+    """The codes SUMMARY_QUERY orders by, in its ? order: response, then sex,
+    each in LABELS order. NULL (untreated) needs none: it falls to ELSE."""
+    response = [code for code in LABELS["response"] if code is not None]
+    return [*response, *LABELS["sex"]]
 
 
 def label(dimension: str, value) -> str:
@@ -146,7 +158,10 @@ def load_samples(conn: sqlite3.Connection, filters: Filters) -> pd.DataFrame:
 
 def load_summary(conn: sqlite3.Connection, filters: Filters) -> pd.DataFrame:
     cte, params = build_subset_cte(filters)
-    df = pd.read_sql_query(cte + SUMMARY_QUERY, conn, params=params)
+    # The CTE's filter parameters come first in the SQL text, then the order's.
+    df = pd.read_sql_query(
+        cte + SUMMARY_QUERY, conn, params=[*params, *summary_order_params()]
+    )
     df.insert(
         2, "label", [label(d, v) for d, v in zip(df["dimension"], df["value"])]
     )
@@ -160,14 +175,14 @@ def _subjects(summary: pd.DataFrame, dimension: str, value: str) -> int:
 
 def response_rate(summary: pd.DataFrame) -> Optional[float]:
     """Responders as a % of treated subjects; None if there are none."""
-    responders = _subjects(summary, "response", "yes")
-    treated = responders + _subjects(summary, "response", "no")
+    responders = _subjects(summary, "response", RESPONDER)
+    treated = responders + _subjects(summary, "response", NON_RESPONDER)
     return 100.0 * responders / treated if treated else None
 
 
 def sex_ratio(summary: pd.DataFrame) -> Optional[float]:
-    females = _subjects(summary, "sex", "F")
-    return _subjects(summary, "sex", "M") / females if females else None
+    females = _subjects(summary, "sex", FEMALE)
+    return _subjects(summary, "sex", MALE) / females if females else None
 
 
 def main() -> None:

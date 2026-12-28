@@ -74,6 +74,7 @@ Running locally works the same way: `make setup`, `make pipeline` and `make dash
 | File | What it does |
 |---|---|
 | `config.py` | The CSV and database paths, in one place. Override with `CELL_COUNT_CSV` / `CELL_COUNT_DB`. |
+| `domain.py` | The data's coded values (`yes`/`no`, `F`/`M`, `none`), their display labels, the baseline day and the assignment's cohort. Code refers to these names, not the literals. |
 | `db.py` | Read-only access to the database: the one place that opens it, used by the command-line tools and the dashboard. |
 | `load_data.py` | Part 1: builds `cell-count.db` from the CSV. Standard library only. |
 | `frequencies.py` | The single definition of relative frequency, shared by Parts 2 and 3. |
@@ -169,7 +170,7 @@ Three filters narrow the table: **sample**, **subject** and **population**. Each
 
 - A mixed-effects model would use all samples without pseudoreplication, but it is harder to explain on a dashboard and needs `statsmodels`. It is the natural next step, along with change from baseline and adjusting for age, sex and project.
 - Relative frequencies are compositional (they sum to 100% per sample), so the five tests are not fully independent.
-- Sample type is fixed to PBMC, as the assignment asks. The code accepts other sample types.
+- The tab opens on PBMC samples, as the assignment asks, and whole-blood (WB) samples can be chosen instead.
 
 ## Part 4: data subset analysis
 
@@ -210,3 +211,4 @@ Three filters narrow the table: **sample**, **subject** and **population**. Each
 - As stated earlier, if we expect more populations and treatments, I would add a lookup table, especially if the inputs are free text to ensure type safety.
 - If the project was larger I would be more meticulous in organizing the folder structures in a more maintainable format; the reason why most files sit in the root level is because of how small this project is.
 - For a full project, I would like to expand the tool to give the researchers power to query whatever they need. Meaning that the frontend can have easily configured queries to fit their needs.
+- Make the UI nicer and more intuitive.

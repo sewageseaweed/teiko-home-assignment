@@ -7,8 +7,12 @@ code under test.
 import pandas as pd
 import pytest
 
+import sqlite3
+
 import analysis
+import domain
 import frequencies
+import load_data
 import subset
 from conftest import COHORT_COLUMNS
 from sample_data import ALL_ZERO_SAMPLE, N_SAMPLES, N_SUBJECTS, PERCENTAGES, POPULATIONS
@@ -28,6 +32,46 @@ def test_loader_builds_every_row(memory_db):
 def test_untreated_subject_has_null_response(memory_db):
     row = memory_db.execute("SELECT response FROM subjects WHERE subject_id = 'h1'").fetchone()
     assert row == (None,)
+
+
+# ---------------------------------------------------------------------------
+# domain.py agrees with the schema's CHECK constraints
+# ---------------------------------------------------------------------------
+
+
+def insert_subject(conn, sex, treatment, response):
+    conn.execute(
+        load_data.INSERT_SUBJECT, ("new", "prj1", "melanoma", 50, sex, treatment, response)
+    )
+
+
+class TestDomainMatchesSchema:
+    @pytest.mark.parametrize("sex", [domain.FEMALE, domain.MALE])
+    @pytest.mark.parametrize("response", [domain.RESPONDER, domain.NON_RESPONDER])
+    def test_every_treated_code_loads(self, memory_db, sex, response):
+        insert_subject(memory_db, sex, "miraclib", response)
+
+    def test_untreated_code_loads_with_no_response(self, memory_db):
+        insert_subject(memory_db, domain.FEMALE, domain.UNTREATED, None)
+
+    @pytest.mark.parametrize(
+        "sex, treatment, response",
+        [
+            ("X", "miraclib", domain.RESPONDER),  # unknown sex
+            (domain.FEMALE, "miraclib", "maybe"),  # unknown response
+            (domain.FEMALE, "miraclib", None),  # treated, no response
+            (domain.FEMALE, domain.UNTREATED, domain.RESPONDER),  # untreated with one
+        ],
+    )
+    def test_schema_rejects_anything_else(self, memory_db, sex, treatment, response):
+        with pytest.raises(sqlite3.IntegrityError):
+            insert_subject(memory_db, sex, treatment, response)
+
+    def test_labels_cover_exactly_the_codes(self):
+        assert set(domain.LABELS["response"]) == {
+            domain.RESPONDER, domain.NON_RESPONDER, None,
+        }
+        assert set(domain.LABELS["sex"]) == {domain.FEMALE, domain.MALE}
 
 
 # ---------------------------------------------------------------------------

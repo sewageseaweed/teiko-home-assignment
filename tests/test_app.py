@@ -86,6 +86,47 @@ class TestDefaultIndex:
 
 
 # ---------------------------------------------------------------------------
+# cohort_options (Part 3 selectors)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def comparable():
+    """Shaped like COMPARABLE_COHORTS_QUERY output: every treatment appears
+    once per sample type, and melanoma has no phauximab WB cohort."""
+    rows = [
+        ("carcinoma", "miraclib", "PBMC"),
+        ("carcinoma", "miraclib", "WB"),
+        ("melanoma", "miraclib", "PBMC"),
+        ("melanoma", "miraclib", "WB"),
+        ("melanoma", "phauximab", "PBMC"),
+    ]
+    return pd.DataFrame(rows, columns=["condition", "treatment", "sample_type"])
+
+
+class TestCohortOptions:
+    def test_conditions_deduplicated(self, comparable):
+        assert app.cohort_options(comparable, "condition") == ["carcinoma", "melanoma"]
+
+    def test_treatments_deduplicated(self, comparable):
+        # Regression: miraclib was listed once per sample type.
+        assert app.cohort_options(comparable, "treatment", condition="melanoma") == [
+            "miraclib",
+            "phauximab",
+        ]
+
+    def test_sample_types_depend_on_both_choices(self, comparable):
+        options = app.cohort_options(
+            comparable, "sample_type", condition="melanoma", treatment="phauximab"
+        )
+        assert options == ["PBMC"]
+
+    def test_no_choice_yet_gives_no_options(self, comparable):
+        # Before a condition is chosen, the treatment box is empty.
+        assert app.cohort_options(comparable, "treatment", condition=None) == []
+
+
+# ---------------------------------------------------------------------------
 # natural_key and filter_frequencies (Part 2 filters)
 # ---------------------------------------------------------------------------
 

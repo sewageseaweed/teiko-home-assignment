@@ -73,13 +73,14 @@ Running locally works the same way: `make setup`, `make pipeline` and `make dash
 
 | File | What it does |
 |---|---|
+| `config.py` | The CSV and database paths, in one place. Override with `CELL_COUNT_CSV` / `CELL_COUNT_DB`. |
 | `load_data.py` | Part 1: builds `cell-count.db` from the CSV. Standard library only. |
 | `frequencies.py` | The single definition of relative frequency, shared by Parts 2 and 3. |
 | `analysis.py` | Part 3 statistics. No Streamlit dependency; has a command line. |
 | `subset.py` | Part 4 queries. No Streamlit dependency; has a command line. |
 | `app.py` | The dashboard. It only displays results; the logic lives in the modules above. |
 
-The dashboard and the command-line scripts call the same functions, so they always give the same numbers. The app opens the database read-only, and caches query results keyed on the database file's modification time, so rebuilding the database shows up on the next page refresh without restarting the app.
+The dashboard and the command-line scripts call the same functions, so they always give the same numbers. They also read the same database: `config.DB_PATH`, `cell-count.db` next to the code by default. To use another file, set `CELL_COUNT_DB` (and `CELL_COUNT_CSV` for the source), for example `CELL_COUNT_DB=/tmp/test.db make pipeline dashboard`. The app opens the database read-only, and caches query results keyed on the database file's modification time, so rebuilding the database shows up on the next page refresh without restarting the app.
 
 ## Part 1: database schema and loader
 

@@ -8,15 +8,13 @@ Usage:
 import argparse
 import re
 import sqlite3
-from pathlib import Path
 from typing import Dict, List, Optional
 
 import pandas as pd
 from scipy.stats import false_discovery_control, mannwhitneyu
 
+from config import DB_PATH
 from frequencies import FREQUENCIES_CTE
-
-DB_PATH = Path(__file__).parent / "cell-count.db"
 
 ALPHA = 0.05
 

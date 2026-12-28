@@ -1,7 +1,9 @@
 """Build cell-count.db from cell-count.csv.
 
 Usage:
-    python load_data.py
+    python load_data.py [csv_path] [db_path]
+
+The paths default to config.CSV_PATH and config.DB_PATH.
 """
 
 import csv
@@ -10,8 +12,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-DEFAULT_CSV = Path(__file__).parent / "cell-count.csv"
-DEFAULT_DB = Path(__file__).parent / "cell-count.db"
+from config import CSV_PATH, DB_PATH
 
 # Subject and sample fields. Every other column in the CSV header is a cell
 # population (b_cell, cd8_t_cell, ...).
@@ -191,8 +192,8 @@ def insert_rows(conn: sqlite3.Connection, csv_path: Path) -> tuple:
 
 
 if __name__ == "__main__":
-    csv_arg = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_CSV
-    db_arg = Path(sys.argv[2]) if len(sys.argv) > 2 else DEFAULT_DB
+    csv_arg = Path(sys.argv[1]) if len(sys.argv) > 1 else CSV_PATH
+    db_arg = Path(sys.argv[2]) if len(sys.argv) > 2 else DB_PATH
     try:
         load(csv_arg, db_arg)
     except LoadError as e:

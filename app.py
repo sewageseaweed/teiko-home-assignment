@@ -7,7 +7,6 @@ Usage:
 
 import re
 import sqlite3
-from pathlib import Path
 
 import altair as alt
 import pandas as pd
@@ -16,8 +15,7 @@ import streamlit as st
 import analysis
 import frequencies
 import subset
-
-DB_PATH = Path(__file__).parent / "cell-count.db"
+from config import DB_PATH
 
 
 @st.cache_data
@@ -153,6 +151,17 @@ GROUP_ORDER = ["Responder", "Non-responder"]
 GROUP_COLORS = ["#257de0", "#f47230"]
 
 
+def cohort_options(cohorts: pd.DataFrame, column: str, **selected) -> list:
+    """The distinct values of column among the comparable cohorts that match
+    the choices already made, sorted. cohorts has one row per (condition,
+    treatment, sample type), so a column repeats across the later columns'
+    values and must be deduplicated."""
+    mask = pd.Series(True, index=cohorts.index)
+    for name, value in selected.items():
+        mask &= cohorts[name] == value
+    return sorted(cohorts.loc[mask, column].unique())
+
+
 def default_index(options: list, value: str):
     return options.index(value) if value in options else None
 
@@ -172,14 +181,14 @@ def render_statistical_analysis() -> None:
     # combinations can be chosen. A default the database doesn't have leaves
     # its box empty instead.
     col_condition, col_treatment, col_sample_type, _ = st.columns([1, 1, 1, 1])
-    conditions = sorted(cohorts["condition"].unique())
+    conditions = cohort_options(cohorts, "condition")
     condition = col_condition.selectbox(
         "Condition",
         options=conditions,
         index=default_index(conditions, analysis.COHORT["condition"]),
         placeholder="Choose a condition",
     )
-    treatments = sorted(cohorts.loc[cohorts["condition"] == condition, "treatment"])
+    treatments = cohort_options(cohorts, "treatment", condition=condition)
     treatment = col_treatment.selectbox(
         "Treatment",
         options=treatments,
@@ -187,11 +196,8 @@ def render_statistical_analysis() -> None:
         placeholder="Choose a treatment" if condition else "Choose a condition first",
         disabled=condition is None,
     )
-    sample_types = sorted(
-        cohorts.loc[
-            (cohorts["condition"] == condition) & (cohorts["treatment"] == treatment),
-            "sample_type",
-        ]
+    sample_types = cohort_options(
+        cohorts, "sample_type", condition=condition, treatment=treatment
     )
     sample_type = col_sample_type.selectbox(
         "Sample type",

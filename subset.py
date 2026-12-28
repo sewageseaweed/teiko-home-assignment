@@ -8,12 +8,11 @@ Usage:
 
 import argparse
 import sqlite3
-from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
 
-DB_PATH = Path(__file__).parent / "cell-count.db"
+from config import DB_PATH
 
 # The filter columns, in display order: name -> (qualified column, table,
 # Python type of its values). This is the only place the filter columns are

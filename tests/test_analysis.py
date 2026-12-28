@@ -69,7 +69,7 @@ class TestBenjaminiHochberg:
                 [False] * 5,  # q = 0.05 exactly: strict q < ALPHA
             ),
             ([0.001, 0.01, 0.04], [0.003, 0.015, 0.04], [True, True, True]),
-            # Raw-significant but not FDR-significant: the Findings caveat case.
+            # Raw-significant but not FDR-significant.
             ([0.04, 0.5], [0.08, 0.5], [False, False]),
         ],
     )

@@ -104,14 +104,14 @@ Each arrow runs from a foreign key to the primary key it references: `samples.su
 - **Normalized to 3NF.** Treatment, response and project describe the subject, not the sample. Storing them on every sample would let copies disagree (one sample says `yes`, another `no`).
 - **Cell counts in long format.** Populations are rows, not columns, and the loader treats every non-metadata CSV column as a population. A new population needs no schema or code change.
 - **The database enforces the rules.** `STRICT` tables make declared types binding. CHECK constraints cover age, count, sex and response, and keep subject IDs, sample IDs and population names from being blank. The named constraint `response_iff_treated` requires untreated subjects to have no response and treated subjects to have one.
-- **Rebuilt from the CSV on every run, then swapped in atomically.** The CSV is the source of truth. A failed load leaves the existing database untouched. Upserts were tried and rejected: they silently overwrote duplicate samples and never removed rows deleted from the CSV.
+- **Rebuilt from the CSV on every run, then swapped in atomically.** The CSV is the source of truth. A failed load leaves the existing database untouched.
 - **Clear errors.** Bad input stops the load with the file, line and column (for example `line 3: duplicate sample 's1' (first seen on line 2)`).
 
 **Tradeoffs:**
 
 - **Categories are free text.** `condition`, `treatment`, `sample_type` and `population` accept any value, so new ones need no schema change, but a typo such as `miraclb` loads as a new treatment instead of failing. If these values need to be controlled, each would get a lookup table (`conditions`, `treatments`, `sample_types`, `populations`), and the columns would become foreign keys to it. The loader would then reject unknown values with the CSV line, and adding a treatment, condition or population would be a deliberate step: insert one row in its lookup table. A lookup table can also hold metadata, such as a treatment's mechanism or a population's parent lineage. The `response_iff_treated` rule, which currently checks for the text `'none'`, would read a flag such as `treatments.is_control` instead.
 - Long format also gives up schema-enforced completeness: nothing guarantees every sample has every population. The loader still ensures it, because every CSV row must have a value in every population column.
-- `cell_counts` uses its natural key with `WITHOUT ROWID`, which took the database from 4.4 MB to 2.7 MB. Revisit if something needs a single-column id for each row.
+- `cell_counts` uses its natural key with `WITHOUT ROWID`, which took the reduced overall size of the database. Revisit if something needs a single-column id for each row.
 - One treatment per subject. Crossover designs or later lines of therapy would need a `subject_treatments` table keyed by `(subject_id, treatment)`, with response recorded per treatment, and each sample would reference the treatment it follows.
 - Rebuilding destroys anything not in the CSV. If the database ever stores annotations or results, loading has to become incremental, with migrations.
 
@@ -135,13 +135,11 @@ Three filters narrow the table: **sample**, **subject** and **population**. Each
 **Tradeoffs:**
 
 - **Filters hide rows; they never recompute percentages.** Showing only `b_cell` still shows each B-cell count as a share of all five populations, not 100%. This keeps the table consistent with Parts 3 and 4, and the caption above the table says so.
-- **A `subject` column was added** so the subject filter's results can be read. The five columns the question asks for are unchanged and in the same order.
-- No charts or download. The table answers the question as asked.
 
 ## Part 3: responders vs non-responders
 
 > [!NOTE]
-> This tab is interactive, but it opens with the settings that answer the assignment's question: melanoma, miraclib, PBMC samples, with the per-subject mean as the observation unit. You can switch to any other condition, treatment and sample type that has both responders and non-responders, or to another observation unit (pooled samples, or a single day: one option per timepoint in the data, today day 0, 7 or 14), and the box plots, results table and findings update to match. Reload the page to return to the defaults. `python analysis.py` prints the default results from the command line.
+> This tab is interactive, but it opens with the settings that answer the assignment's question: melanoma, miraclib, PBMC samples, with the per-subject mean as the observation unit. You can switch to any other condition, treatment and sample type that has both responders and non-responders, or to another observation unit (pooled samples, or a single day: one option per timepoint in the data, today day 0, 7 or 14), and the box plots and results table update to match. Reload the page to return to the defaults. `python analysis.py` prints the default results from the command line.
 
 **Question:** for melanoma patients on miraclib (PBMC samples), which populations' relative frequencies differ between responders and non-responders?
 
@@ -162,13 +160,13 @@ Three filters narrow the table: **sample**, **subject** and **population**. Each
 - **Mann–Whitney.** Relative frequencies are bounded and may be skewed. A rank-based test needs no normality assumption and pairs naturally with box plots.
 - **Raw p and FDR side by side.** "Significant" follows the assignment (p < 0.05), and a second column shows which results survive correction for testing five populations.
 - **Box plots with independent y-axes.** Populations range from about 9% to 30%, so a shared axis would flatten the smaller ones.
-- **Findings are written from the results.** The text and its caveats (repeated measures, multiple testing, effect size, timing) are generated from the chosen cohort's numbers, not hardcoded.
+- **The table is the answer.** Significant rows are highlighted and checked, with q-values and effect sizes next to them, so there's no separate generated summary text.
 
 **Result for melanoma, miraclib:** `cd4_t_cell` is the only population with p < 0.05 (per-subject p = 0.012, slightly higher in responders: median 30.2% vs 29.8%). It does not survive FDR correction (q = 0.062), the effect is small (rank-biserial 0.11), and there is no difference at day 0. This is a difference between the groups during treatment, not evidence of a baseline predictor of response.
 
 **Tradeoffs:**
 
-- A mixed-effects model would use all samples without pseudoreplication, but it is harder to explain on a dashboard and needs `statsmodels`. It is the natural next step, along with change from baseline and adjusting for age, sex and project.
+- A mixed-effects model would use all samples without pseudoreplication, but it is harder to explain on a dashboard and needs `statsmodels`.
 - Relative frequencies are compositional (they sum to 100% per sample), so the five tests are not fully independent.
 - The tab opens on PBMC samples, as the assignment asks, and whole-blood (WB) samples can be chosen instead.
 
@@ -207,7 +205,7 @@ Three filters narrow the table: **sample**, **subject** and **population**. Each
 - On the command line, giving any filter turns off the defaults for the filters not given, so `python subset.py --condition carcinoma` covers all treatments, sample types and timepoints.
 
 ## How I would expand
-- If this was a real project, I would setup a meeting with the stakeholders to define what their requirments and build the dashboard around that. Some of the features on this assessment are a little over-engineery, but that's simply because of the ambiguity around some of the problems.
+- If this was a real project, I would set up a meeting with the stakeholders to define what their requirements are and build the dashboard around that. Some of the features on this assessment are a little over-engineery, but that's simply because of the ambiguity around some of the problems.
 - As stated earlier, if we expect more populations and treatments, I would add a lookup table, especially if the inputs are free text to ensure type safety.
 - If the project was larger I would be more meticulous in organizing the folder structures in a more maintainable format; the reason why most files sit in the root level is because of how small this project is.
 - For a full project, I would like to expand the tool to give the researchers power to query whatever they need. Meaning that the frontend can have easily configured queries to fit their needs.

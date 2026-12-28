@@ -254,9 +254,13 @@ def render_statistical_analysis() -> None:
 
     st.subheader("Test results")
     render_results_table(results)
-
-    st.subheader("Findings")
-    render_findings(cohort, results, unit)
+    caption = (
+        f"Highlighted rows have p < {analysis.ALPHA}. These are differences "
+        "between the groups, not predictors of response."
+    )
+    if analysis.unit_day(unit) is not None:
+        caption += " For a single day, q-values are corrected over every day's tests together."
+    st.caption(caption)
 
 
 def boxplots(data: pd.DataFrame, results: pd.DataFrame) -> alt.FacetChart:
@@ -357,102 +361,8 @@ def render_results_table(results: pd.DataFrame) -> None:
     )
 
 
-def render_findings(cohort: pd.DataFrame, results: pd.DataFrame, unit: str) -> None:
-    significant = results[results["significant"]]
-    if significant.empty:
-        st.markdown(
-            f"No population differs significantly between responders and "
-            f"non-responders (all p ≥ {analysis.ALPHA})."
-        )
-    for row in significant.itertuples():
-        direction = "higher" if row.effect_size > 0 else "lower"
-        st.markdown(
-            f"- **{row.population}** differs significantly between responders and "
-            f"non-responders ({format_p(row.p_value)}), {direction} in responders "
-            f"(median {row.median_responders:.2f}% vs "
-            f"{row.median_non_responders:.2f}%, effect size "
-            f"{row.effect_size:+.3f})."
-        )
-
-    caveats = [
-        "**Repeated measures.** Each subject has a sample at several timepoints. "
-        "The per-subject mean is the primary result; pooling all samples counts "
-        "each patient once per sample and overstates significance.",
-        "**Multiple testing.** "
-        + (
-            "No population survives Benjamini–Hochberg FDR correction (q < "
-            f"{analysis.ALPHA})."
-            if not results["fdr_significant"].any()
-            else "Surviving Benjamini–Hochberg FDR correction (q < "
-            f"{analysis.ALPHA}): "
-            + ", ".join(results.loc[results["fdr_significant"], "population"])
-            + ". Populations with p < "
-            f"{analysis.ALPHA} but not q < {analysis.ALPHA} are weaker evidence, "
-            "because several populations are tested at once."
-        ),
-        effect_size_caveat(results),
-        timing_caveat(cohort, significant, unit),
-    ]
-    if analysis.unit_day(unit) is not None:
-        caveats.insert(
-            2,
-            "**Timepoints.** q-values for a single day are corrected over every "
-            "day's tests together.",
-        )
-    st.markdown("\n".join(f"- {c}" for c in caveats))
-
-
 def format_p(p: float) -> str:
     return "p < 0.001" if p < 0.001 else f"p = {p:.3f}"
-
-
-# Rank-biserial correlation below this is conventionally a small effect
-# (0.1 to 0.3 small, 0.3 to 0.5 medium, above 0.5 large).
-SMALL_EFFECT = 0.3
-
-
-def effect_size_caveat(results: pd.DataFrame) -> str:
-    if results.empty:
-        return "**Effect size.** No populations to compare."
-    largest = results.loc[results["effect_size"].abs().idxmax()]
-    text = (
-        f"**Effect size.** The largest difference is in {largest.population} "
-        f"(effect size {largest.effect_size:+.3f}, median difference "
-        f"{largest.median_diff:+.2f} percentage points)."
-    )
-    if abs(largest.effect_size) < SMALL_EFFECT:
-        text += (
-            f" All differences are small (effect size under {SMALL_EFFECT}). "
-            "A large cohort can detect differences "
-            "too small to matter clinically."
-        )
-    return text
-
-
-def timing_caveat(cohort: pd.DataFrame, significant: pd.DataFrame, unit: str) -> str:
-    """Whether each significant difference is already there at baseline. A
-    cohort with no baseline samples gets the framing sentence only."""
-    framing = "These are differences between the groups, not predictors of response."
-    baseline_unit = analysis.day_unit(domain.BASELINE_DAY)
-    if significant.empty or unit == baseline_unit:
-        return f"**Timing.** {framing}"
-    baseline = analysis.analyze(cohort, baseline_unit).set_index("population")
-    day = f"day {domain.BASELINE_DAY}"
-    parts = []
-    for population in significant["population"]:
-        if population not in baseline.index:
-            continue
-        p = baseline.at[population, "p_value"]
-        if p < analysis.ALPHA:
-            parts.append(f"{population} already differs at {day} ({format_p(p)})")
-        else:
-            parts.append(
-                f"{population} does not differ at {day} ({format_p(p)}), so the "
-                "difference appears on treatment"
-            )
-    if not parts:
-        return f"**Timing.** {framing}"
-    return f"**Timing.** {'; '.join(parts)}. {framing}"
 
 
 @st.cache_data

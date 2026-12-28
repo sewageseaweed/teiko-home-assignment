@@ -194,6 +194,8 @@ class TestMannWhitney:
 # ---------------------------------------------------------------------------
 
 DAYS = (0, 7, 14)
+DAY_UNITS = [f"day_{d}" for d in DAYS]
+ALL_UNITS = ["subject_mean", "sample", *DAY_UNITS]
 
 
 @pytest.fixture
@@ -223,7 +225,7 @@ class TestAggregate:
         assert out["observation_id"].nunique() == 12
         assert sorted(out["percentage"]) == sorted(units_cohort["percentage"])
 
-    @pytest.mark.parametrize("unit, day", analysis.TIMEPOINT_UNITS.items())
+    @pytest.mark.parametrize("unit, day", zip(DAY_UNITS, DAYS))
     def test_single_day(self, units_cohort, unit, day):
         out = analysis.aggregate(units_cohort, unit)
         assert len(out) == 4 * 2
@@ -249,11 +251,26 @@ class TestAggregate:
         )
         assert len(analysis.aggregate(df, "sample")) == 1
 
-    def test_unknown_unit(self, units_cohort):
+    @pytest.mark.parametrize("unit", ["weekly", "day_", "day_x", "day_7_extra"])
+    def test_unknown_unit(self, units_cohort, unit):
         with pytest.raises(ValueError, match="unknown unit"):
-            analysis.aggregate(units_cohort, "weekly")
+            analysis.aggregate(units_cohort, unit)
 
-    @pytest.mark.parametrize("unit", analysis.UNITS)
+    def test_any_day_in_the_data_is_a_unit(self, cohort_df):
+        # Not limited to days 0, 7 and 14.
+        df = cohort_df(
+            [
+                ("s1", "yes", 0, "pop_a", 10.0),
+                ("s1", "yes", 21, "pop_a", 30.0),
+            ]
+        )
+        out = analysis.aggregate(df, "day_21")
+        assert out["observation_id"].tolist() == ["s1_d21"]
+
+    def test_day_not_in_the_data_is_empty(self, units_cohort):
+        assert analysis.aggregate(units_cohort, "day_21").empty
+
+    @pytest.mark.parametrize("unit", ALL_UNITS)
     def test_columns(self, units_cohort, unit):
         out = analysis.aggregate(units_cohort, unit)
         assert list(out.columns) == [
@@ -262,6 +279,48 @@ class TestAggregate:
             "population",
             "percentage",
         ]
+
+
+class TestUnits:
+    def test_standard_cohort(self, units_cohort):
+        assert analysis.units(units_cohort) == {
+            "subject_mean": "Per-subject mean (days 0, 7, 14)",
+            "sample": "All samples, pooled",
+            "day_0": "Day 0 only",
+            "day_7": "Day 7 only",
+            "day_14": "Day 14 only",
+        }
+
+    def test_days_come_from_the_data_in_numeric_order(self, cohort_df):
+        df = cohort_df(
+            [
+                ("s1", "yes", 21, "pop_a", 1.0),
+                ("s1", "yes", 3, "pop_a", 1.0),
+                ("s1", "yes", 0, "pop_a", 1.0),
+            ]
+        )
+        out = analysis.units(df)
+        assert list(out) == ["subject_mean", "sample", "day_0", "day_3", "day_21"]
+        assert out["subject_mean"] == "Per-subject mean (days 0, 3, 21)"
+
+    def test_empty_cohort_has_no_day_units(self, cohort_df):
+        assert list(analysis.units(cohort_df([]))) == ["subject_mean", "sample"]
+
+    def test_every_unit_aggregates(self, units_cohort):
+        for unit in analysis.units(units_cohort):
+            assert not analysis.aggregate(units_cohort, unit).empty
+
+    @pytest.mark.parametrize(
+        "unit, day", [("day_0", 0), ("day_21", 21), ("sample", None), ("day_x", None)]
+    )
+    def test_unit_day(self, unit, day):
+        assert analysis.unit_day(unit) == day
+
+    @pytest.mark.parametrize(
+        "days, text", [([0], "day 0"), ([0, 7, 14], "days 0, 7, 14")]
+    )
+    def test_format_days(self, days, text):
+        assert analysis.format_days(days) == text
 
 
 # ---------------------------------------------------------------------------
@@ -296,11 +355,11 @@ class TestAnalyze:
         for population, q in expected.items():
             assert out.at[population, "q_value"] == pytest.approx(q)
 
-    @pytest.mark.parametrize("unit", list(analysis.TIMEPOINT_UNITS))
+    @pytest.mark.parametrize("unit", DAY_UNITS)
     def test_single_day_corrected_over_all_days(self, family_cohort, unit):
         per_day = {
             u: analysis.compare_groups(analysis.aggregate(family_cohort, u))
-            for u in analysis.TIMEPOINT_UNITS
+            for u in DAY_UNITS
         }
         combined = pd.concat(
             [r.assign(unit=u) for u, r in per_day.items()], ignore_index=True
@@ -313,6 +372,17 @@ class TestAnalyze:
         for population in expected.index:
             assert out[population] == pytest.approx(expected[population])
 
+    def test_family_is_the_days_in_the_cohort(self, family_cohort):
+        # Drop day 14: day 0 is corrected over 2 days x 2 populations = 4 tests.
+        two_days = family_cohort[family_cohort["time_from_treatment_start"] != 14]
+        out = analysis.analyze(two_days, "day_0").set_index("population")
+        assert out.at["pop_a", "q_value"] == pytest.approx(2 / 252 * 4)
+
+    def test_requested_day_missing_from_cohort(self, family_cohort):
+        out = analysis.analyze(family_cohort, "day_21")
+        assert out.empty
+        assert list(out.columns) == analysis.RESULT_COLUMNS
+
     def test_day_0_differs_from_correcting_day_0_alone(self, family_cohort):
         day_0_only = analysis.add_q_values(
             analysis.compare_groups(analysis.aggregate(family_cohort, "day_0"))
@@ -322,7 +392,7 @@ class TestAnalyze:
         assert day_0_only.at["pop_a", "q_value"] == pytest.approx(2 / 252 * 2)
         assert out.at["pop_a", "q_value"] == pytest.approx(2 / 252 * 6)
 
-    @pytest.mark.parametrize("unit", analysis.UNITS)
+    @pytest.mark.parametrize("unit", ALL_UNITS)
     def test_sorted_with_result_columns(self, family_cohort, unit):
         out = analysis.analyze(family_cohort, unit)
         assert list(out.columns) == analysis.RESULT_COLUMNS
@@ -370,7 +440,7 @@ class TestDegenerate:
         assert out["p_value"].notna().all()
         assert out.loc[0, "n_responders"] == 5
 
-    @pytest.mark.parametrize("unit", analysis.UNITS)
+    @pytest.mark.parametrize("unit", ALL_UNITS)
     def test_empty_cohort(self, cohort_df, unit):
         out = analysis.analyze(cohort_df([]), unit)
         assert out.empty
@@ -431,12 +501,13 @@ class TestCli:
         with pytest.raises(SystemExit, match="both responders and non-responders"):
             run("--condition", "healthy", "--treatment", "none", cohort=healthy)
 
-    def test_default_run_prints_every_unit(self, cli, capsys):
+    def test_default_run_prints_every_unit(self, cli, capsys, family_cohort):
         run, calls = cli
         run()
         printed = capsys.readouterr().out
-        for label in analysis.UNITS.values():
+        for label in analysis.units(family_cohort).values():
             assert f"== {label}" in printed
+        assert "== Day 14 only" in printed
         assert calls == [("melanoma", "miraclib", "PBMC")]
 
     def test_arguments_reach_load_cohort(self, cli):

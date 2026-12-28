@@ -137,12 +137,12 @@ def load_comparable_cohorts(db_mtime: float) -> pd.DataFrame:
 
 
 @st.cache_data
-def load_cohort_cached(db_mtime: float, condition: str, treatment: str) -> pd.DataFrame:
+def load_cohort_cached(
+    db_mtime: float, condition: str, treatment: str, sample_type: str
+) -> pd.DataFrame:
     conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
     try:
-        return analysis.load_cohort(
-            conn, condition, treatment, analysis.COHORT["sample_type"]
-        )
+        return analysis.load_cohort(conn, condition, treatment, sample_type)
     finally:
         conn.close()
 
@@ -167,10 +167,11 @@ def render_statistical_analysis() -> None:
         return
 
     # Defaults to the assignment's cohort (analysis.COHORT: melanoma,
-    # miraclib); the user can pick any other comparable pair. Treatment
-    # choices depend on the condition, so only comparable pairs can be chosen.
-    # If the database has no such cohort, the box starts empty instead.
-    col_condition, col_treatment, _ = st.columns([1, 1, 2])
+    # miraclib, PBMC); the user can pick any other comparable combination.
+    # Each box's choices depend on the boxes before it, so only comparable
+    # combinations can be chosen. A default the database doesn't have leaves
+    # its box empty instead.
+    col_condition, col_treatment, col_sample_type, _ = st.columns([1, 1, 1, 1])
     conditions = sorted(cohorts["condition"].unique())
     condition = col_condition.selectbox(
         "Condition",
@@ -186,21 +187,36 @@ def render_statistical_analysis() -> None:
         placeholder="Choose a treatment" if condition else "Choose a condition first",
         disabled=condition is None,
     )
-    if condition is None or treatment is None:
+    sample_types = sorted(
+        cohorts.loc[
+            (cohorts["condition"] == condition) & (cohorts["treatment"] == treatment),
+            "sample_type",
+        ]
+    )
+    sample_type = col_sample_type.selectbox(
+        "Sample type",
+        options=sample_types,
+        index=default_index(sample_types, analysis.COHORT["sample_type"]),
+        placeholder="Choose a sample type" if treatment else "Choose a treatment first",
+        disabled=treatment is None,
+    )
+    if condition is None or treatment is None or sample_type is None:
         st.info(
-            "Choose a condition and a treatment to compare responders and "
-            "non-responders. Only conditions and treatments with both "
+            "Choose a condition, a treatment and a sample type to compare "
+            "responders and non-responders. Only combinations with both "
             "response groups are listed (healthy subjects are untreated)."
         )
         return
 
-    cohort = load_cohort_cached(db_mtime, condition, treatment)
+    cohort = load_cohort_cached(db_mtime, condition, treatment, sample_type)
     n_subjects = cohort["subject_id"].nunique()
     n_samples = cohort["sample_id"].nunique()
+    days = analysis.timepoints(cohort)
+    max_samples = cohort.groupby("subject_id")["sample_id"].nunique().max()
 
     st.markdown(
         f"**Cohort:** {condition} patients treated with {treatment}, "
-        f"{analysis.COHORT['sample_type']} samples "
+        f"{sample_type} samples "
         f"only ({n_subjects:,} subjects, {n_samples:,} samples). Each population's "
         "relative frequency is compared between responders and non-responders "
         "with a two-sided Mann–Whitney U test. A population is marked significant "
@@ -208,15 +224,17 @@ def render_statistical_analysis() -> None:
         "FDR-corrected p-value."
     )
 
+    units = analysis.units(cohort)
     unit = st.radio(
         "Observation unit",
-        options=list(analysis.UNITS),
-        format_func=analysis.UNITS.get,
+        options=list(units),
+        format_func=units.get,
         horizontal=True,
         help=(
-            "Each subject has three samples (days 0, 7 and 14). The per-subject "
-            "mean gives one value per patient, so a patient isn't counted three "
-            "times. Pooling all samples treats them as independent, which makes "
+            f"Each subject has up to {max_samples} samples "
+            f"({analysis.format_days(days)}). The per-subject mean gives one "
+            "value per patient, so a patient isn't counted more than once. "
+            "Pooling all samples treats them as independent, which makes "
             "p-values too small."
         ),
     )
@@ -356,9 +374,9 @@ def render_findings(cohort: pd.DataFrame, results: pd.DataFrame, unit: str) -> N
         )
 
     caveats = [
-        "**Repeated measures.** Each subject has three samples. The per-subject "
-        "mean is the primary result; pooling all samples counts each patient "
-        "three times and overstates significance.",
+        "**Repeated measures.** Each subject has a sample at several timepoints. "
+        "The per-subject mean is the primary result; pooling all samples counts "
+        "each patient once per sample and overstates significance.",
         "**Multiple testing.** "
         + (
             "No population survives Benjamini–Hochberg FDR correction (q < "
@@ -374,11 +392,11 @@ def render_findings(cohort: pd.DataFrame, results: pd.DataFrame, unit: str) -> N
         effect_size_caveat(results),
         timing_caveat(cohort, significant, unit),
     ]
-    if unit in analysis.TIMEPOINT_UNITS:
+    if analysis.unit_day(unit) is not None:
         caveats.insert(
             2,
-            "**Timepoints.** q-values for a single day are corrected over all "
-            "three days' tests together.",
+            "**Timepoints.** q-values for a single day are corrected over every "
+            "day's tests together.",
         )
     st.markdown("\n".join(f"- {c}" for c in caveats))
 
@@ -411,20 +429,24 @@ def effect_size_caveat(results: pd.DataFrame) -> str:
 
 
 def timing_caveat(cohort: pd.DataFrame, significant: pd.DataFrame, unit: str) -> str:
+    """Whether each significant difference is already there at baseline. A
+    cohort with no baseline samples gets the framing sentence only."""
     framing = "These are differences between the groups, not predictors of response."
-    if significant.empty or unit == "day_0":
+    baseline_unit = analysis.day_unit(analysis.BASELINE_DAY)
+    if significant.empty or unit == baseline_unit:
         return f"**Timing.** {framing}"
-    day_0 = analysis.analyze(cohort, "day_0").set_index("population")
+    baseline = analysis.analyze(cohort, baseline_unit).set_index("population")
+    day = f"day {analysis.BASELINE_DAY}"
     parts = []
     for population in significant["population"]:
-        if population not in day_0.index:
+        if population not in baseline.index:
             continue
-        p = day_0.at[population, "p_value"]
+        p = baseline.at[population, "p_value"]
         if p < analysis.ALPHA:
-            parts.append(f"{population} already differs at day 0 ({format_p(p)})")
+            parts.append(f"{population} already differs at {day} ({format_p(p)})")
         else:
             parts.append(
-                f"{population} does not differ at day 0 ({format_p(p)}), so the "
+                f"{population} does not differ at {day} ({format_p(p)}), so the "
                 "difference appears on treatment"
             )
     if not parts:

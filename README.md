@@ -138,7 +138,7 @@ Three filters narrow the table: **sample**, **subject** and **population**. Each
 ## Part 3: responders vs non-responders
 
 > [!NOTE]
-> This tab is interactive, but it opens with the settings that answer the assignment's question: melanoma, miraclib, PBMC samples, with the per-subject mean as the observation unit. You can switch to any other condition and treatment that has both responders and non-responders, or to another observation unit (pooled samples, or day 0, 7 or 14), and the box plots, results table and findings update to match. Reload the page to return to the defaults. `python analysis.py` prints the default results from the command line.
+> This tab is interactive, but it opens with the settings that answer the assignment's question: melanoma, miraclib, PBMC samples, with the per-subject mean as the observation unit. You can switch to any other condition, treatment and sample type that has both responders and non-responders, or to another observation unit (pooled samples, or a single day: one option per timepoint in the data, today day 0, 7 or 14), and the box plots, results table and findings update to match. Reload the page to return to the defaults. `python analysis.py` prints the default results from the command line.
 
 **Question:** for melanoma patients on miraclib (PBMC samples), which populations' relative frequencies differ between responders and non-responders?
 

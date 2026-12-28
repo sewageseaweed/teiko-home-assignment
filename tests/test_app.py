@@ -334,6 +334,14 @@ class TestTimingCaveat:
         assert "pop_a already differs at day 0" in text
         assert "pop_b does not differ at day 0" in text
 
+    def test_no_baseline_samples(self, groups_df):
+        # A cohort sampled only on treatment can't say what was there at day 0.
+        data = cohort(groups_df, pop_a=SEPARATED)
+        on_treatment = data[data["time_from_treatment_start"] != 0]
+        assert app.timing_caveat(on_treatment, significant("pop_a"), "sample") == (
+            f"**Timing.** {FRAMING}"
+        )
+
     def test_population_missing_at_day_0_is_skipped(self, groups_df):
         data = cohort(groups_df, pop_a=SEPARATED)
         assert app.timing_caveat(data, significant("pop_z"), "sample") == (

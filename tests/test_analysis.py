@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 import analysis
+import config
 
 
 def reference_bh(p_values):
@@ -474,7 +475,7 @@ def cli(monkeypatch, family_cohort):
 
     def run(*argv, exists=True, cohort=None):
         data = family_cohort if cohort is None else cohort
-        monkeypatch.setattr(analysis, "DB_PATH", FakePath(exists))
+        monkeypatch.setattr(config, "DB_PATH", FakePath(exists))
         monkeypatch.setattr(sqlite3, "connect", lambda *a, **k: FakeConnection())
 
         def fake_load_cohort(conn, condition, treatment, sample_type):

@@ -6,37 +6,30 @@ Usage:
 """
 
 import re
-import sqlite3
 
 import altair as alt
 import pandas as pd
 import streamlit as st
 
 import analysis
+import db
 import frequencies
 import subset
-from config import DB_PATH
 
 
 @st.cache_data
 def load_frequencies(db_mtime: float) -> pd.DataFrame:
     # Read-only: the app must never write to the database.
-    conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
-    try:
+    with db.connect_readonly() as conn:
         return frequencies.load_frequencies(conn)
-    finally:
-        conn.close()
 
 
 def main() -> None:
     st.set_page_config(page_title="Cell type frequency per sample", layout="wide")
     st.title("Cell count analysis")
 
-    if not DB_PATH.exists():
-        st.error(
-            f"Database not found at {DB_PATH}. "
-            "Build it first with `make pipeline` (or `python load_data.py`)."
-        )
+    if not db.exists():
+        st.error(f"Can't open the dashboard: {db.missing_message()}.")
         st.stop()
 
     overview_tab, stats_tab, subset_tab = st.tabs(
@@ -82,7 +75,7 @@ def filter_frequencies(
 
 def render_data_overview() -> None:
     st.header("Cell type frequency per sample")
-    df = load_frequencies(DB_PATH.stat().st_mtime)
+    df = load_frequencies(db.mtime())
 
     col_sample, col_subject, col_population = st.columns(3)
     samples = col_sample.multiselect(
@@ -127,22 +120,16 @@ def render_data_overview() -> None:
 
 @st.cache_data
 def load_comparable_cohorts(db_mtime: float) -> pd.DataFrame:
-    conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
-    try:
+    with db.connect_readonly() as conn:
         return analysis.list_comparable_cohorts(conn)
-    finally:
-        conn.close()
 
 
 @st.cache_data
 def load_cohort_cached(
     db_mtime: float, condition: str, treatment: str, sample_type: str
 ) -> pd.DataFrame:
-    conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
-    try:
+    with db.connect_readonly() as conn:
         return analysis.load_cohort(conn, condition, treatment, sample_type)
-    finally:
-        conn.close()
 
 
 #  blue/orange for responder/non-responder.
@@ -169,7 +156,7 @@ def default_index(options: list, value: str):
 def render_statistical_analysis() -> None:
     st.header("Responders vs non-responders")
 
-    db_mtime = DB_PATH.stat().st_mtime
+    db_mtime = db.mtime()
     cohorts = load_comparable_cohorts(db_mtime)
     if cohorts.empty:
         st.warning("No cohort in the database has both responders and non-responders.")
@@ -463,21 +450,15 @@ def timing_caveat(cohort: pd.DataFrame, significant: pd.DataFrame, unit: str) ->
 @st.cache_data
 def load_filter_options(db_mtime: float, filter_names: tuple) -> dict:
     """filter_names is a cache key: st.cache_data doesn't see changes to subset.FILTERS."""
-    conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
-    try:
+    with db.connect_readonly() as conn:
         return subset.list_filter_options(conn)
-    finally:
-        conn.close()
 
 
 @st.cache_data
 def load_subset_cached(db_mtime: float, filters: tuple) -> tuple:
     selection = dict(filters)
-    conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
-    try:
+    with db.connect_readonly() as conn:
         return subset.load_samples(conn, selection), subset.load_summary(conn, selection)
-    finally:
-        conn.close()
 
 
 # Part 4 filter widgets: name -> (label, placeholder shown when blank). A blank
@@ -500,7 +481,7 @@ SUBSET_SUMMARIES = {
 def render_subset_analysis() -> None:
     st.header("Data subset analysis")
 
-    db_mtime = DB_PATH.stat().st_mtime
+    db_mtime = db.mtime()
     options = load_filter_options(db_mtime, tuple(subset.FILTERS))
 
     # Preselected with the assignment's subset; a blank filter means all values.

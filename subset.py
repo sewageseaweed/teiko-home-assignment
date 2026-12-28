@@ -12,7 +12,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
 
-from config import DB_PATH
+import db
 
 # The filter columns, in display order: name -> (qualified column, table,
 # Python type of its values). This is the only place the filter columns are
@@ -191,16 +191,10 @@ def main() -> None:
     given = {name: args[name] for name in FILTERS if args[name]}
     filters = given if given else DEFAULT_FILTERS
 
-    if not DB_PATH.exists():
-        raise SystemExit(
-            f"error: database not found at {DB_PATH}; run `make pipeline` first"
-        )
-    conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
-    try:
+    db.require()
+    with db.connect_readonly() as conn:
         samples = load_samples(conn, filters)
         summary = load_summary(conn, filters)
-    finally:
-        conn.close()
 
     described = ", ".join(
         f"{name} = {', '.join(map(str, filters[name]))}" if filters.get(name) else f"{name} = all"

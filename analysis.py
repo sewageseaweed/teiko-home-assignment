@@ -13,7 +13,7 @@ from typing import Dict, List, Optional
 import pandas as pd
 from scipy.stats import false_discovery_control, mannwhitneyu
 
-from config import DB_PATH
+import db
 from frequencies import FREQUENCIES_CTE
 
 ALPHA = 0.05
@@ -211,15 +211,9 @@ def main() -> None:
     parser.add_argument("--sample-type", default=COHORT["sample_type"])
     args = parser.parse_args()
 
-    if not DB_PATH.exists():
-        raise SystemExit(
-            f"error: database not found at {DB_PATH}; run `make pipeline` first"
-        )
-    conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
-    try:
+    db.require()
+    with db.connect_readonly() as conn:
         cohort = load_cohort(conn, args.condition, args.treatment, args.sample_type)
-    finally:
-        conn.close()
 
     if not {"yes", "no"} <= set(cohort["response"].dropna()):
         raise SystemExit(

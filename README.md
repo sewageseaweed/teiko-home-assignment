@@ -74,6 +74,7 @@ Running locally works the same way: `make setup`, `make pipeline` and `make dash
 | File | What it does |
 |---|---|
 | `config.py` | The CSV and database paths, in one place. Override with `CELL_COUNT_CSV` / `CELL_COUNT_DB`. |
+| `db.py` | Read-only access to the database: the one place that opens it, used by the command-line tools and the dashboard. |
 | `load_data.py` | Part 1: builds `cell-count.db` from the CSV. Standard library only. |
 | `frequencies.py` | The single definition of relative frequency, shared by Parts 2 and 3. |
 | `analysis.py` | Part 3 statistics. No Streamlit dependency; has a command line. |
@@ -203,3 +204,9 @@ Three filters narrow the table: **sample**, **subject** and **population**. Each
 - **The filters are independent.** A combination that matches nothing, such as healthy + miraclib, shows a message instead of empty tables. Linked filters would prevent this but add complexity.
 - **Tables only, no charts.**
 - On the command line, giving any filter turns off the defaults for the filters not given, so `python subset.py --condition carcinoma` covers all treatments, sample types and timepoints.
+
+## How I would expand
+- If this was a real project, I would setup a meeting with the stakeholders to define what their requirments and build the dashboard around that. Some of the features on this assessment are a little over-engineery, but that's simply because of the ambiguity around some of the problems.
+- As stated earlier, if we expect more populations and treatments, I would add a lookup table, especially if the inputs are free text to ensure type safety.
+- If the project was larger I would be more meticulous in organizing the folder structures in a more maintainable format; the reason why most files sit in the root level is because of how small this project is.
+- For a full project, I would like to expand the tool to give the researchers power to query whatever they need. Meaning that the frontend can have easily configured queries to fit their needs.

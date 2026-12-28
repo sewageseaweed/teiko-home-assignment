@@ -1,9 +1,20 @@
-"""Shared fixtures. Unit tests only: no test may open a database."""
+"""Shared fixtures.
 
+No test may open a database file, so no test can read or change cell-count.db.
+Tests that need SQL get an in-memory database built from tests/sample_data.py
+by the memory_db fixture.
+"""
+
+import csv
 import sqlite3
 
 import pandas as pd
 import pytest
+
+import load_data
+import sample_data
+
+_real_connect = sqlite3.connect
 
 COHORT_COLUMNS = [
     "sample_id",
@@ -16,11 +27,34 @@ COHORT_COLUMNS = [
 
 
 @pytest.fixture(autouse=True)
-def no_database(monkeypatch):
-    def refuse(*args, **kwargs):
-        pytest.fail("unit tests must not open a database (sqlite3.connect called)")
+def no_database_file(monkeypatch):
+    def guarded(database, *args, **kwargs):
+        if database != ":memory:":
+            pytest.fail(
+                f"tests must not open a database file ({database!r}); "
+                "use the memory_db fixture"
+            )
+        return _real_connect(database, *args, **kwargs)
 
-    monkeypatch.setattr(sqlite3, "connect", refuse)
+    monkeypatch.setattr(sqlite3, "connect", guarded)
+
+
+@pytest.fixture
+def memory_db(tmp_path):
+    """An in-memory database holding tests/sample_data.py, built by the real
+    schema and loader. check_same_thread=False lets the dashboard tests use it
+    from Streamlit's script thread."""
+    csv_path = tmp_path / "sample.csv"
+    with open(csv_path, "w", newline="") as f:
+        csv.writer(f).writerows(sample_data.csv_rows())
+
+    conn = _real_connect(":memory:", check_same_thread=False)
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.executescript(load_data.SCHEMA)
+    with conn:
+        load_data.insert_rows(conn, csv_path)
+    yield conn
+    conn.close()
 
 
 def build_cohort(rows) -> pd.DataFrame:
